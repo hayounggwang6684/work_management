@@ -101,17 +101,20 @@ echo [6/7] 패키지 설치 중...
 
 REM requirements.txt에서 빌드/개발 패키지 제외하고 설치
 "%BUILD_DIR%\python\python.exe" -m pip install --no-warn-script-location ^
-    Eel>=0.16.0 ^
-    python-dateutil>=2.8.2 ^
-    openpyxl>=3.1.2 ^
-    pandas>=2.0.0 ^
-    google-api-python-client>=2.100.0 ^
-    google-auth-httplib2>=0.1.1 ^
-    google-auth-oauthlib>=1.1.0 ^
-    dropbox>=11.36.2 ^
-    python-dotenv>=1.0.0 ^
-    requests>=2.31.0 ^
-    packaging>=23.0
+    "Eel>=0.16.0" ^
+    "python-dateutil>=2.8.2" ^
+    "openpyxl>=3.1.2" ^
+    "pandas>=2.0.0" ^
+    "google-api-python-client>=2.100.0" ^
+    "google-auth-httplib2>=0.1.1" ^
+    "google-auth-oauthlib>=1.1.0" ^
+    "dropbox>=11.36.2" ^
+    "python-dotenv>=1.0.0" ^
+    "requests>=2.31.0" ^
+    "packaging>=23.0" ^
+    "Pillow>=10.0.0" ^
+    "pystray>=0.19.0" ^
+    "xlrd>=2.0.1"
 
 if errorlevel 1 (
     echo [오류] 패키지 설치 실패
