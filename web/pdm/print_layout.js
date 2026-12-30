@@ -10,7 +10,7 @@ const PDM_LAYOUT = {
     srTitle: 'Service report',
     photoFit: 'cover',     // 'cover' = 사진칸을 꽉 채움(원본 양식과 동일, 가장자리는 잘림) / 'contain' = 사진 전체를 여백 포함해 맞춤
     // 직인 (mm). x/y/w/enabled = 서비스레포트 사진 페이지, mm = 계측지 각 장 우측 하단 회사명 라벨 위 (같은 이미지를 공용)
-    seal: { enabled: false, image: PDM_SEAL, x: 84.4, y: 231.9, w: 38.2, mm: { enabled: true, x: 147.3, y: 259.3, w: 39.4 } },
+    seal: { enabled: false, image: PDM_SEAL, x: 84.4, y: 231.9, w: 38.2, mm: { enabled: true, x: 147.3, y: 244.3, w: 39.4 } },
 };
 
 const PdmLayout = (() => {

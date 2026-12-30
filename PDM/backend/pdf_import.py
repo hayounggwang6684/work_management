@@ -18,7 +18,7 @@ FOOTER_MM = 19.7                      # 푸터(회사/주소/쪽번호)가 차�
 # 사진 페이지 배치 (mm) — print_logic.js 의 PHOTO_GEOMETRY 와 같은 값
 GEOMETRY = {
     6: {'page': (210, 297), 'photo': (70.4, 53.2), 'cols': (24.8, 114.2), 'rows': (40.8, 122.7, 204.6)},
-    4: {'page': (297, 210), 'photo': (80, 60), 'cols': (53.5, 163.5), 'rows': (40, 114)},
+    4: {'page': (297, 210), 'photo': (113.6, 63.9), 'cols': (32.9, 150.5), 'rows': (37.8, 113.3)},
 }
 HEADER_LABELS = {                         # 서비스레포트 첫 장 라벨 → 헤더 키 (sr_fields.js 와 같음)
     'Name of vessel': 'vesselName', 'IMO No.': 'imoNo', 'Engine Type': 'engineType', 'S/N': 'serialNo', 'Model': 'model', 'Date': 'date',

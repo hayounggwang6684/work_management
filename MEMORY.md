@@ -77,7 +77,7 @@
 - 편집 화면(`PDM/web/mm_editor.js`): 공통 정보 카드(표지 엔진/선박명 2항목 제거) 아래에 **인쇄되는 표지를 종이 그대로** 보여 준다(`MmPrint.coverStatic` 을 출력과 공유). 엔진·선박명은 표지 위에서 바로 고치고(`header.coverEngine/coverShip`), 예전의 "양식별 장 수 선택" 카드는 없앴다.
 - **표지 INDEX 가 항목 조작 창구**: 줄 우클릭 → `계측 항목 추가(이 항목 아래) ▸ 양식 선택 / 위로·아래로 이동 / 삭제`, INDEX 영역의 빈 곳 우클릭 → 맨 끝에 추가, 줄 클릭 → 해당 입력 카드로 스크롤. 항목 순서 = `header.forms` 배열 순서 그대로(예전의 양식 정의 순 자동 정렬 `sortForms` 는 삭제). 같은 양식 최대 6장(`MmLogic.MAX_PER_FORM` = 서버 `measurement.MAX_PER_FORM`), 입력값이 있는 항목 삭제는 확인.
 - INDEX 는 줄 사이를 비우지 않고 1. 2. 3. … 이어 쓴다. 9줄까지 간격 7.97mm, 그보다 많으면 로고 위 75mm 안에 다 들어가게 내림 계산(`MmLogic.indexSpacing`) — 11줄 확인.
-- **계측지 직인**: `layout.seal.mm = {enabled, x, y, w}`(기본 켜짐, x 147.3 / y 259.3 / 폭 39.4mm = 엑셀 도장 파일 3.94cm 각, 중심은 라벨 위)를 추가. **이미지는 서비스레포트 직인과 같은 파일**(`seal.image`)을 공용. 계측 각 장(표지 제외) 우측 하단 `SUNJIN JONGHAP CO., LTD.` 라벨 위에 `mm_print.js companySeal()` 이 찍는다. 설정은 출력 양식 설정 화면의 "직인 (계측지)" 카드(표시 체크, 이미지 선택, X/Y/폭, 미리보기에서 끌기). 예전에 저장된 설정에는 mm 이 없으므로 `layout.effective` 가 기본값을 채운다.
+- **계측지 직인**: `layout.seal.mm = {enabled, x, y, w}`(기본 켜짐, x 147.3 / y 244.3(2026-12-31 원래 259.3 에서 15mm 올림) / 폭 39.4mm = 엑셀 도장 파일 3.94cm 각, 중심은 라벨 위)를 추가. **이미지는 서비스레포트 직인과 같은 파일**(`seal.image`)을 공용. 계측 각 장(표지 제외) 우측 하단 `SUNJIN JONGHAP CO., LTD.` 라벨 위에 `mm_print.js companySeal()` 이 찍는다. 설정은 출력 양식 설정 화면의 "직인 (계측지)" 카드(표시 체크, 이미지 선택, X/Y/폭, 미리보기에서 끌기). 예전에 저장된 설정에는 mm 이 없으므로 `layout.effective` 가 기본값을 채운다.
 - **호기 탭(1·2·3호기를 한 항목으로)**: 항목(INDEX 한 줄) 안에 같은 양식의 호기를 탭으로 붙인다. 저장 구조는 `header.forms` 평평한 배열 그대로(호기마다 인쇄 1쪽)이고, 앞 장에 붙은 탭은 인스턴스의 `join: true` 로 표시한다(예전 문서는 join 이 없어 전부 별도 항목). 서버 `normalize_header` 는 join 이 앞 장과 같은 양식일 때만 남긴다. INDEX 줄은 라벨을 합쳐 "NO.1,2,3 G/E"(번호만 다를 때) / "PORT, STBD" 로 표기 — 규칙이 화면(`MmLogic.itemsOf/mergeLabels`)과 서버(`measurement.item_groups/merge_labels`, 엑셀 표지에 사용)에 같은 모양으로 두 벌 있으니 고치면 둘 다 고칠 것. INDEX 우클릭: 호기 탭 추가(라벨 번호 +1 추천) / 아래 항목과 묶기(기존 문서용) / 항목째 이동·삭제, 카드의 탭에서 "별도 항목으로 분리"·"이 호기 삭제". 엑셀은 표지 INDEX 가 항목당 1줄이고 시트는 호기마다 1개.
 - **도면 추가**: 실린더 라이너&피스톤(SJ-102), 피스톤 핀&부시(SJ-103) 양식에 도면이 없던 것을 원본 `.xls`(D:\102-…, D:\103-…)의 그룹 도형에서 엑셀 COM 으로 PNG 로 내보내 `mm_assets.js`(diagram_linerpiston / diagram_pistonpin)에 넣었다. 배치는 `mm_print.js GEO`(라이너: x23.4 y62.1 w96.4, 피스톤핀: x74.2 y59.2 w73 — 피스톤핀은 도면 자리를 위해 표를 91.5/173mm 로 내리고 행 7.3mm, 틀 아래를 275.9mm 로 늘림). 변환 기준: 엑셀 pt → 인쇄 mm 는 y = 17.5 + pt×0.3528, x = 12.6 + pt×0.3528.
 - **서비스레포트 4장(가로) 사진 16:9**: `PrintLogic.PHOTO_GEOMETRY[4]` 사진칸을 80×60(4:3) → 94×52.9mm(16:9)로, 칸 위치는 cols [53.5,149.5] / rows [40,112]. 기존 사진은 데이터 변경 없이 출력·미리보기에서 `photoFit=cover`(칸 채우기)로 확대·크롭된다(출력 양식 설정이 "전체 보이기"면 여백이 생김). 화면 격자 칸은 4장일 때 `aspect-video`, 사진 편집창 자르기 비율은 `frameAspect`(6장 4:3 / 4장 16:9)로 전달.
@@ -101,6 +101,10 @@
 - **`shrinkToFit`**: 읽기를 먼저 몰아서 하고 넘치는 칸만 고친다. **`measurement.normalize_header`**: 양식 목록을 저장 한 번에 한 번만 구한다.
 - **종료 확인**: F5/Ctrl+R 은 의도한 새로고침으로 보고 확인창 건너뜀(`allowPageUnload` 는 3초 뒤 자동 해제). 트레이 확인은 `src/utils/exit_confirm.py`(+`tests/test_exit_confirm.py`).
 - **사진 넣을 칸 계산**: `PrintLogic.planPhotoAdd` 순수 함수로 분리해 테스트(구간 가득 참 → 페이지 끼우기 / 마지막 구간은 계속).
+
+> 2026-12-31: 4장(가로) 사진칸을 16:9 그대로 94×52.9 → 113.6×63.9mm 로 확대 (`PHOTO_GEOMETRY[4]`, `pdf_import.GEOMETRY[4]` 도 같이).
+
+> v3.1.2 (2026-12-31): 계측지 직인 위치 15mm 올림(y 244.3), 서비스레포트 4장 사진칸 확대. 참고: `PDM/tests/test_service_report.py` 의 layout API 테스트는 `adapters.py` 기본 DB 경로(옛 PC)가 없으면 실패한다 — `PDM_DB_DIR` 로 임시 폴더를 주면 통과.
 
 ## Bug Fixes Applied
 

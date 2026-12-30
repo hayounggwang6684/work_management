@@ -21,7 +21,7 @@ DEFAULTS: Dict[str, Any] = {
     'logo': None,
     'seal': {'enabled': False, 'image': None, 'x': 84.4, 'y': 231.9, 'w': 38.2,    # 원본 양식의 직인 위치/크기(mm) — 서비스레포트 사진 페이지
              # 계측지: 같은 직인 이미지를 각 장 우측 하단 "SUNJIN JONGHAP CO., LTD." 라벨 위에 찍는다 (위치/크기 mm, 표시 여부는 따로)
-             'mm': {'enabled': True, 'x': 147.3, 'y': 259.3, 'w': 39.4}},
+             'mm': {'enabled': True, 'x': 147.3, 'y': 244.3, 'w': 39.4}},
 }
 _TEXT_KEYS = ('company', 'address', 'tel', 'fax', 'srTitle')
 _SEAL_RANGES = {'x': (0.0, 210.0), 'y': (0.0, 297.0), 'w': (5.0, 150.0)}

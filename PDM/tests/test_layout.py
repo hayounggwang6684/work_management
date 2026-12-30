@@ -46,7 +46,7 @@ def test_validate_seal_geometry_ranges():
 
 def test_measurement_seal_defaults_and_old_saved_layouts():
     mm = L.effective(None)['seal']['mm']
-    assert mm['enabled'] is True and (mm['x'], mm['y'], mm['w']) == (147.3, 259.3, 39.4)
+    assert mm['enabled'] is True and (mm['x'], mm['y'], mm['w']) == (147.3, 244.3, 39.4)
     old = {'seal': {'enabled': True, 'image': None, 'x': 1.0, 'y': 2.0, 'w': 30.0}}        # mm 이 생기기 전에 저장된 설정
     out = L.effective(old)['seal']
     assert out['mm'] == mm and out['enabled'] is True and out['x'] == 1.0
