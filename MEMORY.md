@@ -108,7 +108,8 @@
 
 - 증상: 설치 후 바로가기를 눌러도 창이 안 뜸. `pythonw.exe` 로 실행하고 로그도 안 남아 원인이 안 보인다. (참고: `main.py` 는 일반 권한이면 UAC 로 관리자 재실행 후 조용히 종료하므로, 일반 권한 콘솔 실행은 출력 없이 끝난다 — 진단하려면 관리자 검사만 우회해서 실행.)
 - 원인: 임베디드 Python 은 `vcruntime140*.dll` 만 들고 있고 `msvcp140.dll` 이 없다. VC++ 2015-2022 x64 런타임이 없는 PC 에서 `eel → gevent → greenlet` 이 `ImportError: DLL load failed while importing _greenlet`.
-- 수정: 설치파일이 런타임이 없을 때만 `vc_redist.x64.exe` 를 설치(`build_installer.iss` [Files]/[Run]/[Code], 레지스트리 `VisualStudio\14.0\VC\Runtimes\X64 Installed=1` 로 판별, 설치 프로그램이 일반 권한이라 `shellexec` 로 UAC). `build_embedded.bat` 가 마이크로소프트 공식 주소에서 받아 `build_embedded\redist` 에 둔다(프로젝트 루트에 캐시). **패치(ZIP)로는 못 고치므로 설치파일을 다시 빌드해야 한다**(이 PC 에는 ISCC 없음 — 컴파일 미검증).
+- 수정: 설치파일이 런타임이 없을 때만 `vc_redist.x64.exe` 를 설치(`build_installer.iss` [Files]/[Run]/[Code], 레지스트리 `VisualStudio\14.0\VC\Runtimes\X64 Installed=1` 로 판별, 설치 프로그램이 일반 권한이라 `shellexec` 로 UAC). `build_embedded.bat` 가 마이크로소프트 공식 주소에서 받아 `build_embedded\redist` 에 둔다(프로젝트 루트에 캐시). **패치(ZIP)로는 못 고치므로 설치파일을 다시 빌드해야 한다**(2026-12-30 이 PC 의 ISCC 6 로 컴파일해 릴리스 v3.1.1 에 업로드, 런타임 없는 PC 에서의 설치 시험은 아직).
+- 함께 고친 빌드 버그: `build_embedded.bat` PDM 대상 경로에 BEL 문자, `build_pdm_exclude.txt` `\tests\` 에 탭 문자(PDM 복사 실패/테스트 포함), pip 목록에 Pillow·pystray·xlrd 누락, 버전 조건 `>=` 따옴표 없음(cmd 가 리다이렉션으로 해석). 빌드는 `git clone` 한 깨끗한 폴더에서 하면 미추적 파일이 안 섞인다.
 - 이미 설치된 PC: `winget install Microsoft.VCRedist.2015+.x64` 로 런타임만 설치하면 된다.
 
 ### 2026-10-13: PDM 인쇄가 본체에서 백지로 나옴
