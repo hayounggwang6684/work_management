@@ -1,4 +1,4 @@
-// 출력 양식 설정 화면 — 로고, 회사 정보, 제목 문구, 사진 채움 방식, 직인(표시/이미지/위치).
+// 출력 양식 설정 화면 — 로고, 회사 정보, 제목 문구, 사진 채움 방식, 직인(표시/이미지/위치 — 서비스레포트 사진 페이지와 계측지 각각).
 // 저장하면 서버(DB)에 공유 저장되어 모든 사용자의 출력에 반영된다. 변경은 관리자만 (canManage).
 // 직인 위치는 사진 페이지 축소 미리보기에서 끌어 조정하거나 숫자(mm)로 입력한다.
 // 의존: dom.js(h, blobToDataURL), print_layout.js(PdmLayout), print_logic.js(PrintLogic.PHOTO_GEOMETRY), eel
@@ -40,36 +40,57 @@ const LayoutEditor = (() => {
         const k = PREVIEW_PX / PAGE_W;                                // px per mm
         const sealImg = h('img', { class: 'absolute select-none', draggable: 'false', style: 'cursor:move;touch-action:none' });
         const sealThumb = h('img', { class: 'h-20 border bg-white p-1', alt: '직인' });
-        const numInputs = {};
         const sealUrl = () => state.seal.image || PdmLayout.defaults.seal;
-        const sealHeightMm = () => (sealImg.naturalWidth ? state.seal.w * sealImg.naturalHeight / sealImg.naturalWidth : state.seal.w);
+        const heightMm = (img, w) => (img.naturalWidth ? w * img.naturalHeight / img.naturalWidth : w);
 
-        const paintSeal = () => {
-            sealImg.src = sealUrl(); sealThumb.src = sealUrl();
-            sealImg.style.left = state.seal.x * k + 'px'; sealImg.style.top = state.seal.y * k + 'px';
-            sealImg.style.width = state.seal.w * k + 'px';
-            sealImg.style.opacity = state.seal.enabled ? '1' : '.35';
-            for (const key of ['x', 'y', 'w']) numInputs[key].value = state.seal[key];
-        };
-        for (const key of ['x', 'y', 'w']) {
-            numInputs[key] = h('input', { type: 'number', step: '0.5', class: INPUT, value: state.seal[key], disabled: lock });
-            numInputs[key].addEventListener('input', () => { const v = Number(numInputs[key].value); if (Number.isFinite(v)) { state.seal[key] = v; paintSeal(); } });
-        }
-        sealImg.addEventListener('load', paintSeal);
-        sealImg.addEventListener('pointerdown', e => {
+        // 위치/크기(mm) 숫자 입력 3개 — target 은 {x, y, w} 를 가진 state 의 한 부분
+        const geometryInputs = (target, paint) => Object.fromEntries(['x', 'y', 'w'].map(key => {
+            const input = h('input', { type: 'number', step: '0.5', class: INPUT, value: target[key], disabled: lock });
+            input.addEventListener('input', () => { const v = Number(input.value); if (Number.isFinite(v)) { target[key] = v; paint(); } });
+            return [key, input];
+        }));
+        // 미리보기의 직인을 끌어 target.x/y 를 바꾼다
+        const makeDraggable = (img, target, paint) => img.addEventListener('pointerdown', e => {
             if (lock) return;
-            sealImg.setPointerCapture(e.pointerId);
-            const start = { px: e.clientX, py: e.clientY, x: state.seal.x, y: state.seal.y };
+            img.setPointerCapture(e.pointerId);
+            const start = { px: e.clientX, py: e.clientY, x: target.x, y: target.y };
             const move = ev => {
                 const x = start.x + (ev.clientX - start.px) / k, y = start.y + (ev.clientY - start.py) / k;
-                state.seal.x = +Math.min(PAGE_W - state.seal.w, Math.max(0, x)).toFixed(1);
-                state.seal.y = +Math.min(PAGE_H - sealHeightMm(), Math.max(0, y)).toFixed(1);
-                paintSeal();
+                target.x = +Math.min(PAGE_W - target.w, Math.max(0, x)).toFixed(1);
+                target.y = +Math.min(PAGE_H - heightMm(img, target.w), Math.max(0, y)).toFixed(1);
+                paint();
             };
-            const up = () => { sealImg.removeEventListener('pointermove', move); sealImg.removeEventListener('pointerup', up); };
-            sealImg.addEventListener('pointermove', move);
-            sealImg.addEventListener('pointerup', up);
+            const up = () => { img.removeEventListener('pointermove', move); img.removeEventListener('pointerup', up); };
+            img.addEventListener('pointermove', move);
+            img.addEventListener('pointerup', up);
         });
+        const placeSeal = (img, target, numbers) => {
+            img.style.left = target.x * k + 'px'; img.style.top = target.y * k + 'px'; img.style.width = target.w * k + 'px';
+            img.style.opacity = target.enabled ? '1' : '.35';
+            for (const key of ['x', 'y', 'w']) numbers[key].value = target[key];
+        };
+
+        const paintSeal = () => {
+            sealImg.src = sealUrl(); sealThumb.src = sealUrl(); mmStamp.src = sealUrl(); mmThumb.src = sealUrl();
+            placeSeal(sealImg, state.seal, numInputs);
+            placeSeal(mmStamp, state.seal.mm, mmNums);
+        };
+        const numInputs = geometryInputs(state.seal, () => paintSeal());
+        sealImg.addEventListener('load', paintSeal);
+        makeDraggable(sealImg, state.seal, () => paintSeal());
+
+        // ── 계측지 직인: 같은 이미지를 각 장 우측 하단 회사명 라벨 위에 찍는다 (표시/위치/크기만 따로)
+        const mmStamp = h('img', { class: 'absolute select-none', draggable: 'false', style: 'cursor:move;touch-action:none', alt: '계측지 직인' });
+        const mmThumb = h('img', { class: 'h-20 border bg-white p-1', alt: '직인' });
+        const mmNums = geometryInputs(state.seal.mm, () => paintSeal());
+        mmStamp.addEventListener('load', paintSeal);
+        makeDraggable(mmStamp, state.seal.mm, () => paintSeal());
+        const mmEnabled = h('input', { type: 'checkbox', checked: state.seal.mm.enabled, disabled: lock });
+        mmEnabled.addEventListener('change', () => { state.seal.mm.enabled = mmEnabled.checked; paintSeal(); });
+        const mmMock = h('div', { class: 'relative bg-white border border-slate-400 shrink-0', style: `width:${PREVIEW_PX}px;height:${PAGE_H * k}px;overflow:hidden` },
+            h('div', { class: 'absolute border border-slate-500', style: `left:${10.2 * k}px;top:${35.9 * k}px;width:${190.2 * k}px;height:${233.5 * k}px` }),      // 계측지 표 틀
+            h('div', { class: 'absolute whitespace-nowrap text-right', style: `right:${19.4 * k}px;top:${279.1 * k}px;font-size:${3.81 * k}px;line-height:1` }, 'SUNJIN JONGHAP CO., LTD.'),
+            mmStamp);
 
         const G = PrintLogic.PHOTO_GEOMETRY[6];       // 직인 위치는 세로 A4(6장) 기준
         const mock = h('div', { class: 'relative bg-white border border-slate-400 shrink-0', style: `width:${PREVIEW_PX}px;height:${PAGE_H * k}px;overflow:hidden` },
@@ -116,8 +137,18 @@ const LayoutEditor = (() => {
                                 ...imageButtons(img => { state.seal.image = img; paintSeal(); }, () => { state.seal.image = null; paintSeal(); })),
                             h('div', { class: 'grid grid-cols-3 gap-2 w-64' },
                                 ...[['X (mm)', 'x'], ['Y (mm)', 'y'], ['폭 (mm)', 'w']].map(([l, key]) => h('label', { class: 'text-xs text-slate-500' }, l, numInputs[key]))),
-                            h('p', { class: 'text-xs text-slate-400' }, '오른쪽 미리보기에서 직인을 끌어 위치를 정할 수 있습니다. 투명 배경 PNG를 권장합니다.')),
-                        mock))));
+                            h('p', { class: 'text-xs text-slate-400' }, '오른쪽 미리보기에서 직인을 끌어 위치를 정할 수 있습니다. 투명 배경 PNG를 권장합니다. 이 직인 이미지는 아래 계측지에도 같이 쓰입니다.')),
+                        mock)),
+                card('직인 (계측지 — 각 장 우측 하단 회사명 위)',
+                    h('label', { class: 'text-sm' }, mmEnabled, ' 계측지 각 장에 직인 찍기 (표지 제외)'),
+                    h('div', { class: 'flex gap-6' },
+                        h('div', { class: 'space-y-3' },
+                            h('div', { class: 'flex items-center gap-3' }, mmThumb,
+                                ...imageButtons(img => { state.seal.image = img; paintSeal(); }, () => { state.seal.image = null; paintSeal(); })),
+                            h('div', { class: 'grid grid-cols-3 gap-2 w-64' },
+                                ...[['X (mm)', 'x'], ['Y (mm)', 'y'], ['폭 (mm)', 'w']].map(([l, key]) => h('label', { class: 'text-xs text-slate-500' }, l, mmNums[key]))),
+                            h('p', { class: 'text-xs text-slate-400' }, '직인 이미지는 위 서비스레포트와 같은 파일입니다 (여기서 바꿔도 같이 바뀝니다). 오른쪽 미리보기에서 끌어 회사명 글자 위로 맞추세요.')),
+                        mmMock))));
         paintLogo(); paintSeal();
     }
 

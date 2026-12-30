@@ -245,7 +245,7 @@
       "indexTitle": "RECORD OF CYL' LINER & PISTON",
       "code": "SJ-102 (0/'05.03.25)",
       "layout": "journalGrid",
-      "diagram": "",
+      "diagram": "linerpiston",
       "spec": [
         {
           "id": "liner",
@@ -345,7 +345,7 @@
       "indexTitle": "RECORD OF PISTON PIN & BUSH",
       "code": "SJ-103 (1/'22.07.11)",
       "layout": "journalGrid",
-      "diagram": "",
+      "diagram": "pistonpin",
       "spec": [],
       "tables": [
         {

@@ -44,6 +44,23 @@ def test_validate_seal_geometry_ranges():
             L.validate({'seal': {'enabled': True, 'x': 10, 'y': 10, 'w': 30, **bad}})
 
 
+def test_measurement_seal_defaults_and_old_saved_layouts():
+    mm = L.effective(None)['seal']['mm']
+    assert mm['enabled'] is True and (mm['x'], mm['y'], mm['w']) == (147.3, 259.3, 39.4)
+    old = {'seal': {'enabled': True, 'image': None, 'x': 1.0, 'y': 2.0, 'w': 30.0}}        # mm 이 생기기 전에 저장된 설정
+    out = L.effective(old)['seal']
+    assert out['mm'] == mm and out['enabled'] is True and out['x'] == 1.0
+
+
+def test_validate_measurement_seal_geometry_and_flag():
+    ok = L.validate({'seal': {'mm': {'enabled': False, 'x': 150, 'y': 266.55, 'w': 20}}})['seal']['mm']
+    assert ok == {'enabled': False, 'x': 150.0, 'y': 266.6, 'w': 20.0}
+    assert L.validate({})['seal']['mm']['enabled'] is True                              # 따로 끄지 않으면 기본으로 찍는다
+    for bad in ({'x': -1}, {'y': 298}, {'w': 2}, {'w': 151}, {'x': 'abc'}):
+        with pytest.raises(ValueError):
+            L.validate({'seal': {'mm': {'x': 150, 'y': 266, 'w': 20, **bad}}})
+
+
 def test_validate_image_is_reencoded_and_resized():
     out = L.validate({'logo': png_uri(3000, 1000), 'seal': {'enabled': True, 'x': 1, 'y': 1, 'w': 30, 'image': png_uri(400, 400)}})
     logo = Image.open(io.BytesIO(base64.b64decode(out['logo'].split(',', 1)[1])))

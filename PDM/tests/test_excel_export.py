@@ -80,6 +80,18 @@ def test_measurement_workbook_has_cover_and_one_sheet_per_form_with_numeric_cell
     assert any(t.startswith('■ CRANK PIN OUT DIA') and 'Unit' in t for t in texts(crank))
 
 
+def test_measurement_cover_merges_tabs_into_one_index_line_but_each_unit_keeps_its_sheet():
+    header = measurement.build_header({'contractNumber': 'A'}, 'u', __import__('datetime').date.today())
+    tab = lambda label: {**measurement.default_instance('crankpin', label), 'join': True}
+    header['forms'] = [measurement.default_instance('crankpin', 'NO.1 G/E'), tab('NO.2 G/E'), tab('NO.3 G/E'), measurement.default_instance('conrod')]
+    doc = {'docType': 'measurement', 'title': 't', 'header': measurement.normalize_header(header)}
+    wb = load(X.build_workbook(doc, [], None, TEMPLATES, LAYOUT))
+    cover = texts(wb['표지'])
+    assert any(t.startswith('1. RECORD OF CRANK PIN BEARING(NO.1,2,3 G/E)') for t in cover)
+    assert any(t.startswith('2. RECORD OF CON ROD BIG END HOUSING') for t in cover)
+    assert not any(t.startswith('3. ') for t in cover)
+    assert len(wb.sheetnames) == 1 + 4                                  # 표지 + 호기마다 시트
+
 def test_every_builtin_form_exports_without_error_even_when_empty():
     header = measurement.build_header({'contractNumber': 'A'}, 'u', __import__('datetime').date.today())
     header['forms'] = [measurement.default_instance(t['id']) for t in TEMPLATES]

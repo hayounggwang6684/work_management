@@ -120,8 +120,8 @@ const PrintLogic = (() => {
             band: { x: 24.9, y: 26.6, w: 159.9, h: 9.6 }, footerTop: 277.3,
         },
         4: {
-            landscape: true, page: { w: 297, h: 210 }, photo: { w: 80, h: 60 },
-            cols: [53.5, 163.5], rows: [40, 114], captionDy: 62, captionH: 9.4,
+            landscape: true, page: { w: 297, h: 210 }, photo: { w: 94, h: 52.9 },       // 16:9 와이드 (제목 띠 폭 190mm 에 두 칸이 꽉 차게)
+            cols: [53.5, 149.5], rows: [40, 112], captionDy: 54.9, captionH: 9.4,
             band: { x: 53.5, y: 26.6, w: 190, h: 9.6 }, footerTop: 190.3,
         },
     };

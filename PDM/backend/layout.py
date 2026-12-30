@@ -19,10 +19,25 @@ DEFAULTS: Dict[str, Any] = {
     'srTitle': 'Service report',
     'photoFit': 'cover',
     'logo': None,
-    'seal': {'enabled': False, 'image': None, 'x': 84.4, 'y': 231.9, 'w': 38.2},   # 원본 양식의 직인 위치/크기(mm)
+    'seal': {'enabled': False, 'image': None, 'x': 84.4, 'y': 231.9, 'w': 38.2,    # 원본 양식의 직인 위치/크기(mm) — 서비스레포트 사진 페이지
+             # 계측지: 같은 직인 이미지를 각 장 우측 하단 "SUNJIN JONGHAP CO., LTD." 라벨 위에 찍는다 (위치/크기 mm, 표시 여부는 따로)
+             'mm': {'enabled': True, 'x': 147.3, 'y': 259.3, 'w': 39.4}},
 }
 _TEXT_KEYS = ('company', 'address', 'tel', 'fax', 'srTitle')
 _SEAL_RANGES = {'x': (0.0, 210.0), 'y': (0.0, 297.0), 'w': (5.0, 150.0)}
+
+
+def _seal_geometry(raw: Dict[str, Any], base: Dict[str, Any], what: str) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    for key, (lo, hi) in _SEAL_RANGES.items():
+        try:
+            value = float(raw.get(key, base[key]))
+        except (TypeError, ValueError):
+            raise ValueError(f'{what} {key} 값이 숫자가 아닙니다.')
+        if not lo <= value <= hi:
+            raise ValueError(f'{what} {key} 값은 {lo:g}~{hi:g} 범위여야 합니다.')
+        out[key] = round(value, 1)
+    return out
 
 
 def _text(value: Any, default: str) -> str:
@@ -32,15 +47,9 @@ def _text(value: Any, default: str) -> str:
 def _seal(raw: Any) -> Dict[str, Any]:
     raw = raw if isinstance(raw, dict) else {}
     base = DEFAULTS['seal']
-    out: Dict[str, Any] = {'enabled': bool(raw.get('enabled', False))}
-    for key, (lo, hi) in _SEAL_RANGES.items():
-        try:
-            value = float(raw.get(key, base[key]))
-        except (TypeError, ValueError):
-            raise ValueError(f'직인 {key} 값이 숫자가 아닙니다.')
-        if not lo <= value <= hi:
-            raise ValueError(f'직인 {key} 값은 {lo:g}~{hi:g} 범위여야 합니다.')
-        out[key] = round(value, 1)
+    out: Dict[str, Any] = {'enabled': bool(raw.get('enabled', False)), **_seal_geometry(raw, base, '직인')}
+    mm_raw = raw.get('mm') if isinstance(raw.get('mm'), dict) else {}
+    out['mm'] = {'enabled': bool(mm_raw.get('enabled', base['mm']['enabled'])), **_seal_geometry(mm_raw, base['mm'], '계측지 직인')}
     out['image'] = normalize_image_uri(raw['image'], SEAL_MAX_EDGE, keep_alpha=True) if raw.get('image') else None
     return out
 
@@ -61,5 +70,6 @@ def effective(saved: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """저장된 값(없을 수 있음)을 기본값 위에 얹은 최종 설정."""
     saved = saved or {}
     merged = {**DEFAULTS, **{k: v for k, v in saved.items() if k != 'seal'}}
-    merged['seal'] = {**DEFAULTS['seal'], **(saved.get('seal') or {})}
+    saved_seal = saved.get('seal') or {}
+    merged['seal'] = {**DEFAULTS['seal'], **saved_seal, 'mm': {**DEFAULTS['seal']['mm'], **(saved_seal.get('mm') or {})}}   # 예전에 저장된 설정에는 mm 이 없다
     return merged

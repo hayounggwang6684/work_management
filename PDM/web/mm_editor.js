@@ -1,13 +1,14 @@
-// 계측지 편집기 — 공통 헤더 + 계측 항목 선택(양식마다 안 함/1장/2장…) + 선택한 양식별 입력 격자.
-// 같은 엔진의 1호기·2호기처럼 표지는 하나이고 계측 장만 여러 장일 때, 양식별 장 수를 정하고 장마다 구분 라벨(예: PORT, 1호기)을 쓴다.
-// 양식 구조는 서버의 항목 정의(pdm_measurement_templates)로 그려지므로 정의에 양식을 추가하면 선택 목록에 나타난다.
+// 계측지 편집기 — 공통 정보 + 인쇄될 표지(서비스레포트처럼 종이 모양 그대로) + 계측 항목별 입력 격자.
+// 표지의 엔진/선박명은 그 자리에서 바로 고치고, 표지 INDEX(1. 2. 3. …)에서 마우스 오른쪽 버튼으로 계측 항목을 추가·이동·삭제한다.
+// 같은 엔진의 1호기·2호기처럼 같은 양식이 여러 장이면 한 항목(INDEX 한 줄) 안에 호기 탭으로 붙이고, 호기마다 구분 라벨(예: NO.1 G/E, PORT)을 쓴다.
+// 데이터는 header.forms 평평한 배열 그대로이고(호기마다 인쇄 1쪽), 앞 장에 붙은 탭은 join:true 로 표시한다 (MmLogic.itemsOf).
+// 양식 구조는 서버의 항목 정의(pdm_measurement_templates)로 그려지므로 정의에 양식을 추가하면 추가 메뉴에 나타난다.
 // 편집 중인 값은 이 화면의 작업 복사본(header)에 쌓이고, [저장] 때 서버가 검증·정규화해 저장한다.
-// 의존: dom.js(h, showChoice), mm_logic.js(MmLogic), editor_bar.js(EditorBar), eel
+// 의존: dom.js(h, showChoice, showContextMenu), mm_logic.js(MmLogic), mm_print.js(MmPrint — 표지 틀), print_layout.js(PDM_LAYOUT), editor_bar.js(EditorBar), eel
 const MmEditor = (() => {
-    const HEADER_FIELDS = [
+    const HEADER_FIELDS = [        // 표지의 엔진/선박명은 아래 표지 그림에서 직접 고친다
         ['WORK NO', 'workNo'], ['INSP. DATE', 'inspDate', 'date'], ['OWNER', 'owner'], ['SHIP NAME', 'shipName'],
         ['INSP. BY', 'inspBy'], ['APPR. BY', 'apprBy'], ['MAKER/TYPE (엔진)', 'makerType'],
-        ['표지 · 엔진', 'coverEngine'], ['표지 · 선박명', 'coverShip'],
     ];
     const PHASES = [['', '선택 안 함'], ['before', 'BEFORE'], ['after', 'AFTER']];
     const INPUT = 'w-full text-center border border-slate-300 rounded px-1 py-0.5 text-sm bg-white';
@@ -15,8 +16,7 @@ const MmEditor = (() => {
     const lines = s => String(s).replace(/\n/g, ' ');
     const hasData = inst => !!(inst.gaugeNo || inst.remarks || [].concat(...Object.values(inst.tables || {}), inst.cells || []).some(r => r.some(Boolean)));
 
-    const MAX_UI_PAGES = 4;       // 선택 목록에 보여 주는 장 수 상한 (서버 상한은 measurement.MAX_PER_FORM)
-    const LABEL_SUGGESTIONS = ['PORT', 'STBD', '1호기', '2호기'];
+    const LABEL_SUGGESTIONS = ['NO.1 G/E', 'NO.2 G/E', 'NO.3 G/E', 'PORT', 'STBD', '1호기', '2호기'];
     let radioSeq = 0;             // 장마다 BEFORE/AFTER 라디오 그룹 이름이 겹치지 않게
     const standardNotes = new WeakMap();      // 장(inst) → 표준값 적용 결과 안내 (화면을 다시 그려도 유지)
 
@@ -136,26 +136,47 @@ const MmEditor = (() => {
         ];
     }
 
-    // nth = 같은 양식 안에서의 몇 번째 장 (0부터)
-    function formCard(form, inst, index, nth, onApplyStandard) {
+    const tabText = (inst, k) => inst.label || `장 ${k + 1}`;
+
+    // 항목 카드 하나 = 표지 INDEX 한 줄. 같은 양식의 호기(엔진)는 이 카드 안의 탭으로 붙는다.
+    //   group = 이 항목의 장들, at = 그 첫 장의 forms 인덱스, index = 표지 INDEX 번호 - 1
+    //   ctx: {active(group), pick(inst), isFull(formId), addTab(index), removeTab(at), splitTab(at), applyStandard(inst), renderIndex()}
+    function itemCard(form, group, at, index, ctx) {
+        const inst = ctx.active(group), k = group.indexOf(inst);
+        const tabBtns = group.map((g, j) => h('button', {
+            class: 'px-3 py-1 text-sm rounded-t border border-b-0 ' + (g === inst ? 'bg-sky-50 font-bold border-sky-400 text-sky-800' : 'bg-slate-100 text-slate-500 hover:bg-slate-200 border-slate-200'),
+            title: g === inst ? '' : '이 호기 입력으로 전환', onclick: () => ctx.pick(g),
+        }, tabText(g, j)));
+        const full = ctx.isFull(form.id);
+        const addBtn = h('button', {
+            class: 'px-2 py-1 text-sm rounded border border-dashed border-slate-400 text-slate-600 hover:bg-slate-100 disabled:opacity-40',
+            disabled: full, title: full ? `같은 양식은 최대 ${MmLogic.MAX_PER_FORM}장까지 넣을 수 있습니다` : '같은 양식의 다른 호기(엔진)를 이 항목에 탭으로 붙입니다',
+            onclick: () => ctx.addTab(index),
+        }, '+ 호기 추가');
+
         const label = h('input', {
             class: INPUT + ' !w-44 !text-left', value: inst.label || '', maxlength: 20, list: 'pdmLabelSuggest',
-            placeholder: '장 구분 (예: PORT, 1호기)', title: '표지 목차와 MAKER/TYPE 에 표시됩니다',
+            placeholder: '호기 구분 (예: NO.1 G/E, PORT)', title: '탭 이름, 표지 목차, MAKER/TYPE 에 표시됩니다',
         });
-        label.addEventListener('input', () => { inst.label = label.value.trim(); });
-        return h('section', { class: 'bg-white rounded-lg shadow p-4 space-y-3', 'data-form': `${inst.formId}:${nth}` },
-            h('div', { class: 'flex items-center gap-3' }, h('h3', { class: 'font-bold' }, `${index + 1}. ${form.indexTitle}`), label,
-                ...(form.custom ? [] : [h('button', {
-                    class: 'px-2 py-0.5 text-xs rounded bg-sky-100 hover:bg-sky-200 border border-sky-300',
-                    title: '엔진 모델에 맞는 표준값(규격 STANDARD/LIMIT, Unit 기준값 등)을 다시 넣습니다. 입력한 측정값은 그대로 둡니다.',
-                    onclick: () => onApplyStandard(inst),
-                }, '표준값 적용')])),
-            ...(standardNotes.get(inst) ? [h('p', { class: 'text-xs text-sky-700 bg-sky-50 rounded px-2 py-1' }, standardNotes.get(inst))] : []),
-            commonRow(inst),
-            ...(form.layout === 'conrodGrid' ? conrodBody(form, inst) : journalBody(form, inst)));
+        label.addEventListener('input', () => { inst.label = label.value.trim(); tabBtns[k].textContent = tabText(inst, k); ctx.renderIndex(); });
+        const small = (text, title, onclick, cls) => h('button', { class: 'px-2 py-0.5 text-xs rounded border ' + cls, title, onclick }, text);
+        return h('section', { class: 'bg-white rounded-lg shadow p-4 space-y-2 scroll-mt-4', 'data-idx': index },
+            h('h3', { class: 'font-bold' }, `${index + 1}. ${form.indexTitle}`),
+            h('div', { class: 'flex flex-wrap items-end gap-1 border-b border-sky-400' }, ...tabBtns, addBtn),
+            h('div', { class: 'space-y-3 pt-1' },
+                h('div', { class: 'flex flex-wrap items-center gap-3' }, label,
+                    ...(form.custom ? [] : [small('표준값 적용', '엔진 모델에 맞는 표준값(규격 STANDARD/LIMIT, Unit 기준값 등)을 다시 넣습니다. 입력한 측정값은 그대로 둡니다.',
+                        () => ctx.applyStandard(inst), 'bg-sky-100 hover:bg-sky-200 border-sky-300')]),
+                    ...(k > 0 ? [small('별도 항목으로 분리', '이 호기(와 뒤의 호기들)를 표지 INDEX 의 따로 된 줄로 뗍니다', () => ctx.splitTab(at + k), 'bg-slate-100 hover:bg-slate-200 border-slate-300')] : []),
+                    ...(group.length > 1 ? [small('이 호기 삭제', '이 호기 탭만 지웁니다', () => ctx.removeTab(at + k), 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-700')] : [])),
+                ...(standardNotes.get(inst) ? [h('p', { class: 'text-xs text-sky-700 bg-sky-50 rounded px-2 py-1' }, standardNotes.get(inst))] : []),
+                commonRow(inst),
+                ...(form.layout === 'conrodGrid' ? conrodBody(form, inst) : journalBody(form, inst))));
     }
 
     // ── 화면 ────────────────────────────────────────────────────────────────
+    const INDEX_BOX = { x: 44, y: MmLogic.INDEX_TOP - 2, w: 126, h: 76 };      // 표지에서 INDEX 줄이 들어가는 영역(mm) — 로고(241mm) 위까지
+
     async function render(container, docId, onBack) {
         const [res, tpl] = await Promise.all([eel.pdm_get_document(docId)(), eel.pdm_measurement_templates()()]);
         if (!res.success || !tpl.success) { container.replaceChildren(h('p', { class: 'text-red-600' }, res.message || tpl.message)); return; }
@@ -163,17 +184,93 @@ const MmEditor = (() => {
         const header = structuredClone(res.document.header);        // 편집 작업 복사본 (저장 전까지 서버와 분리)
         const bar = EditorBar.create({ doc: res.document, onBack, getHeader: () => header, maxWidthClass: 'max-w-5xl', onReload: () => render(container, docId, onBack) });
         const formsEl = h('div', { class: 'space-y-4' });
-        const selectorEl = h('div', { class: 'space-y-1' });
-
-        const renderForms = () => {
-            header.forms = MmLogic.sortForms(header.forms, templates);
-            const seen = {};
-            formsEl.replaceChildren(...(header.forms.length
-                ? header.forms.map((inst, i) => formCard(byId[inst.formId], inst, i, (seen[inst.formId] = (seen[inst.formId] ?? -1) + 1), applyStandard))
-                : [h('p', { class: 'text-sm text-slate-500 text-center py-8' }, '위에서 계측할 항목의 장 수를 선택하세요.')]));
-        };
+        const indexEl = MmPrint.abs(MmPrint.mmStyle(INDEX_BOX.x, INDEX_BOX.y, INDEX_BOX.w, INDEX_BOX.h));
 
         const engineOf = () => (header.makerType || header.coverEngine || '').trim();
+        const goTo = i => formsEl.children[i]?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+
+        // ── 표지 INDEX: 1. 2. 3. … 줄 사이를 비우지 않고 이어 쓴다. 클릭 = 입력 카드로 이동, 우클릭 = 항목 추가/이동/삭제
+        function renderIndex() {
+            const texts = MmLogic.indexLines(header.forms, templates);
+            const gap = MmLogic.indexSpacing(texts.length);
+            indexEl.replaceChildren(...(texts.length
+                ? texts.map((text, i) => h('div', {
+                    class: 'absolute left-0 right-0 cursor-pointer rounded hover:bg-sky-100', 'data-index-line': i,
+                    style: `top:${2 + i * gap}mm;height:${gap}mm;${MmPrint.INDEX_FONT}`,
+                    title: '클릭: 이 항목 입력 카드로 이동 · 마우스 오른쪽 버튼: 항목 추가 / 위·아래 이동 / 삭제',
+                    onclick: () => goTo(i), oncontextmenu: e => openMenu(e, i),
+                }, text))
+                : [h('div', { class: 'absolute left-0 top-2 text-slate-400 italic', style: 'font-size:11pt' }, '이 영역에서 마우스 오른쪽 버튼 → 계측 항목 추가')]));
+        }
+
+        const isFull = formId => MmLogic.countOf(header.forms, formId) >= MmLogic.MAX_PER_FORM;
+        const fullTitle = `같은 양식은 최대 ${MmLogic.MAX_PER_FORM}장까지 넣을 수 있습니다`;
+        const shown = new Set();        // 항목마다 지금 보이는 호기 탭 (비어 있으면 첫 호기)
+        const activeOf = group => group.find(g => shown.has(g)) || group[0];
+        function showOnly(inst) {       // inst 가 속한 항목에서 이 호기만 보이게 (다른 항목의 선택은 그대로)
+            const at = header.forms.indexOf(inst), { start, end } = MmLogic.itemsOf(header.forms).find(it => at >= it.start && at < it.end);
+            header.forms.slice(start, end).forEach(g => shown.delete(g));
+            shown.add(inst);
+        }
+
+        function openMenu(e, i) {       // i = 눌린 INDEX 줄(항목 번호 - 1). 영역의 빈 곳이면 -1 → 맨 끝에 추가
+            e.preventDefault(); e.stopPropagation();
+            const count = MmLogic.itemsOf(header.forms).length;
+            const add = {
+                label: i < 0 ? '계측 항목 추가' : '계측 항목 추가 (이 항목 아래)',
+                children: templates.map(t => ({ label: t.label, disabled: isFull(t.id), title: isFull(t.id) ? fullTitle : '', onClick: () => addForm(t, i) })),
+            };
+            const formId = i < 0 ? '' : header.forms[MmLogic.itemsOf(header.forms)[i].start].formId;
+            showContextMenu(e.clientX, e.clientY, i < 0 ? [add] : [add,
+                { label: '호기 탭 추가 (같은 양식)', disabled: isFull(formId), title: isFull(formId) ? fullTitle : '', onClick: () => addTab(i) },
+                { separator: true },
+                { label: '위로 이동', disabled: i === 0, onClick: () => { header.forms = MmLogic.moveItem(header.forms, i, -1); renderAll(); } },
+                { label: '아래로 이동', disabled: i === count - 1, onClick: () => { header.forms = MmLogic.moveItem(header.forms, i, 1); renderAll(); } },
+                { label: '아래 항목과 묶기 (같은 양식)', disabled: !MmLogic.canMergeNext(header.forms, i), title: '바로 아래 항목이 같은 양식일 때, 그 장들을 이 항목의 호기 탭으로 합칩니다', onClick: () => { header.forms = MmLogic.mergeNext(header.forms, i); renderAll(); } },
+                { separator: true }, { label: '이 항목 삭제', onClick: () => removeItem(i) }]);
+        }
+
+        // i = 이 항목 아래에 새 항목을 넣는다 (-1 이면 맨 끝). 서버가 기본 입력 구조 + 엔진 표준값을 만들어 준다
+        async function addForm(form, i) {
+            const r = await eel.pdm_new_measurement_form(form.id, '', engineOf())();
+            if (!r.success) { alert(r.message); return; }
+            header.forms = MmLogic.addItem(header.forms, i, r.form);
+            const item = i < 0 ? MmLogic.itemsOf(header.forms).length - 1 : i + 1;
+            if (engineOf()) standardNotes.set(header.forms[MmLogic.itemsOf(header.forms)[item].start], standardMessage(r.matched, r.notes, engineOf()));      // 엔진 정보가 없으면 조용히 빈 양식
+            renderAll();
+            goTo(item);
+        }
+
+        // i 번째 항목에 같은 양식의 호기 탭을 하나 더 붙인다 (라벨은 마지막 호기 번호 + 1 로 추천)
+        async function addTab(i) {
+            const { end } = MmLogic.itemsOf(header.forms)[i];
+            const last = header.forms[end - 1];
+            const r = await eel.pdm_new_measurement_form(last.formId, MmLogic.nextLabel(last.label), engineOf())();
+            if (!r.success) { alert(r.message); return; }
+            header.forms = MmLogic.addTab(header.forms, i, r.form);
+            const inst = header.forms[end];
+            if (engineOf()) standardNotes.set(inst, standardMessage(r.matched, r.notes, engineOf()));
+            showOnly(inst);
+            renderAll();
+            goTo(i);
+        }
+
+        async function removeItem(i) {
+            const { start, end } = MmLogic.itemsOf(header.forms)[i], group = header.forms.slice(start, end);
+            const name = `${i + 1}. ${byId[group[0].formId].indexTitle}`;
+            if (group.some(hasData) && await showChoice('항목 삭제', `${name}${group.length > 1 ? ` (호기 ${group.length}개)` : ''} 에 입력한 값이 사라집니다. 삭제할까요?`,
+                [{ label: '삭제', value: true, primary: true }, { label: '취소', value: false }]) !== true) return;
+            header.forms = MmLogic.removeItem(header.forms, i);
+            renderAll();
+        }
+
+        async function removeTab(at) {
+            const inst = header.forms[at];
+            if (hasData(inst) && await showChoice('호기 삭제', `${inst.label || '이 호기'} 에 입력한 값이 사라집니다. 삭제할까요?`,
+                [{ label: '삭제', value: true, primary: true }, { label: '취소', value: false }]) !== true) return;
+            header.forms = MmLogic.removeTab(header.forms, at);
+            renderAll();
+        }
 
         // 이미 있는 장에 표준값을 다시 넣는다 (규격/기준값/콘로드 값만 — 측정값은 그대로)
         async function applyStandard(inst) {
@@ -189,35 +286,33 @@ const MmEditor = (() => {
             renderForms();
         }
 
-        // 양식 하나의 장 수를 바꾼다. 늘릴 때는 서버에서 기본 입력 구조를 받아 오고,
-        // 줄일 때 값이 들어 있는 장이 사라지면 확인한다 (취소하면 선택을 되돌림).
-        async function setCount(form, count, select) {
-            const have = MmLogic.countOf(header.forms, form.id);
-            if (count < have) {
-                const dropped = MmLogic.droppedBy(header.forms, form.id, count);
-                if (dropped.some(hasData) && await showChoice('장 줄이기',
-                    `${form.indexTitle} ${dropped.length}장에 입력한 값이 사라집니다. 줄일까요?`,
-                    [{ label: '줄이기', value: true, primary: true }, { label: '취소', value: false }]) !== true) { select.value = String(have); return; }
-            }
-            const fresh = [];
-            for (let i = have; i < count; i++) {
-                const r = await eel.pdm_new_measurement_form(form.id, '', engineOf())();
-                if (!r.success) { select.value = String(have); alert(r.message); return; }
-                if (engineOf()) standardNotes.set(r.form, standardMessage(r.matched, r.notes, engineOf()));      // 엔진 정보가 없으면 조용히 빈 양식
-                fresh.push(r.form);
-            }
-            header.forms = MmLogic.withPageCount(header.forms, form.id, count, i => fresh[i - have]);
-            renderForms();
+        const ctx = {
+            active: activeOf, isFull, addTab, removeTab, applyStandard, renderIndex,
+            pick: inst => { showOnly(inst); renderForms(); },
+            splitTab: at => { header.forms = MmLogic.splitTab(header.forms, at); renderAll(); },
+        };
+        function renderForms() {
+            const items = MmLogic.itemsOf(header.forms);
+            formsEl.replaceChildren(...(items.length
+                ? items.map(({ start, end }, n) => itemCard(byId[header.forms[start].formId], header.forms.slice(start, end), start, n, ctx))
+                : [h('p', { class: 'text-sm text-slate-500 text-center py-8' }, '위 표지의 INDEX 에서 마우스 오른쪽 버튼을 눌러 계측 항목을 추가하세요.')]));
         }
+        const renderAll = () => { renderIndex(); renderForms(); };
 
-        selectorEl.replaceChildren(...templates.map(form => {
-            const current = MmLogic.countOf(header.forms, form.id);
-            const select = h('select', { class: 'border border-slate-300 rounded px-2 py-1 text-sm bg-white' },
-                ...Array.from({ length: Math.max(MAX_UI_PAGES, current) + 1 }, (_, n) =>
-                    h('option', { value: String(n), selected: n === current }, n === 0 ? '안 함' : `${n}장`)));
-            select.addEventListener('change', () => setCount(form, Number(select.value), select));
-            return h('div', { class: 'flex items-center gap-4 text-sm' }, h('span', { class: 'w-44 font-medium' }, form.label), select);
-        }));
+        // ── 표지 그림: 인쇄 모양 그대로(MmPrint.coverStatic) + 엔진/선박명 입력 + INDEX
+        const coverInput = (key, style, placeholder) => {
+            const input = h('input', { class: 'bg-transparent hover:bg-white/70 focus:bg-white outline-none text-center font-bold', value: header[key] || '', maxlength: 100, placeholder,
+                style: `border:1px dashed #94a3b8;font-family:${MmPrint.SERIF};${style}` });
+            input.addEventListener('input', () => { header[key] = input.value.trim(); });
+            return input;
+        };
+        const paper = h('div', { class: 'relative bg-white shadow mx-auto', style: `width:210mm;height:297mm;overflow:hidden;color:#000;font-family:${MmPrint.SERIF}` },
+            ...MmPrint.coverStatic(PDM_LAYOUT),
+            MmPrint.abs(`${MmPrint.mmStyle(45.3, 93.5, 119.5, 11)}`, coverInput('coverEngine', 'width:100%;height:100%;font-size:18pt', '엔진 (예: No.1,2,3 Generator engine)')),
+            MmPrint.abs(`${MmPrint.mmStyle(45.3, 106.5, 119.5, 15)}display:flex;align-items:center;justify-content:center;gap:2mm;font-size:26pt;font-family:'Batang','바탕',${MmPrint.SERIF}`,
+                '"', coverInput('coverShip', 'width:90mm;height:100%;font-size:26pt', '선박명'), '"'),
+            indexEl);
+        paper.addEventListener('contextmenu', e => { if (e.target.closest('[data-index-line]')) return; if (indexEl.contains(e.target)) openMenu(e, -1); });
 
         const headerGrid = h('div', { class: 'grid grid-cols-3 gap-3' }, ...HEADER_FIELDS.map(([label, key, type]) =>
             field(label, header[key] || '', v => { header[key] = v; }, type ? { type } : {})));
@@ -225,10 +320,13 @@ const MmEditor = (() => {
         container.replaceChildren(bar.el, h('div', { class: 'max-w-5xl mx-auto space-y-4' },
             h('div', { class: 'bg-white rounded-lg shadow p-4 space-y-3' },
                 h('h2', { class: 'font-bold' }, '계측지 공통 정보 (작업현황에서 자동 입력)'), headerGrid),
-            h('div', { class: 'bg-white rounded-lg shadow p-4 space-y-2' }, h('h2', { class: 'font-bold' }, '계측 항목 선택 (같은 엔진이 여러 대면 장 수를 늘리세요)'), selectorEl),
+            h('div', { class: 'bg-slate-200 rounded-lg shadow p-4 space-y-2' },
+                h('h2', { class: 'font-bold' }, '표지 (인쇄되는 모양 그대로)'),
+                h('p', { class: 'text-xs text-slate-600' }, '점선 칸은 바로 고칠 수 있습니다. INDEX 줄 위에서 마우스 오른쪽 버튼 → 계측 항목 추가 · 위/아래 이동 · 삭제. 줄을 클릭하면 그 항목의 입력 카드로 이동합니다. 같은 엔진이 여러 대(1·2·3호기)면 줄 하나를 두고 우클릭 → 호기 탭 추가 (또는 카드 위의 [+ 호기 추가])를 쓰세요. INDEX 에는 한 줄로 합쳐서 표시됩니다.'),
+                h('div', { class: 'overflow-x-auto' }, paper)),
             formsEl,
             h('datalist', { id: 'pdmLabelSuggest' }, ...LABEL_SUGGESTIONS.map(v => h('option', { value: v })))));
-        renderForms();
+        renderAll();
     }
 
     return { render };

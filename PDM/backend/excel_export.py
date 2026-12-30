@@ -17,6 +17,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 from PIL import Image, ImageOps
 
 from PDM.backend.header_utils import expand_engine
+from PDM.backend.measurement import item_groups, merge_labels
 
 FONT = 'Malgun Gothic'
 THIN = Side(style='thin', color='000000')
@@ -352,21 +353,22 @@ def _measurement(wb: Workbook, used: set, doc: Dict[str, Any], templates: List[D
     hd = doc['header']
     by_id = {t['id']: t for t in templates}
     hd = {**hd, 'forms': [f for f in hd.get('forms', []) if f.get('formId') in by_id]}      # 삭제된 사용자 정의 양식은 건너뜀
-    def title_of(i: int, inst: Dict[str, Any]) -> str:
-        suffix = f"({inst['label']})" if inst.get('label') else ''
-        return f"{i}. {by_id[inst['formId']]['indexTitle']}{suffix}"
-
-    lines = [title_of(i, inst) for i, inst in enumerate(hd.get('forms', []), 1)]
+    items = item_groups(hd.get('forms', []))         # 표지 INDEX 한 줄 = 한 항목 (같은 양식 호기 탭은 한 줄로 묶인다)
+    lines = []
+    for n, group in enumerate(items, 1):
+        label = merge_labels([inst.get('label', '') for inst in group])
+        lines.append(f"{n}. {by_id[group[0]['formId']]['indexTitle']}{f'({label})' if label else ''}")
     _cover_sheet(wb, used, '표지', 'DETAIL REPORT OF ENGINE MAINTENANCE', hd.get('coverShip', ''), hd.get('coverEngine', ''), lines, [], layout, first=True)
-    for i, inst in enumerate(hd.get('forms', []), 1):
-        form = by_id[inst['formId']]
-        label = f" {inst['label']}" if inst.get('label') else ''
-        ws = wb.create_sheet(sheet_name(f"{i}.{form['label']}{label}", used))
-        _a4(ws)
-        ws.sheet_view.showGridLines = False
-        (_conrod_sheet if form['layout'] == 'conrodGrid' else _journal_sheet)(ws, form, hd, inst)
-        ws.oddFooter.left.text = form.get('code', '')
-        ws.oddFooter.right.text = 'SUNJIN JONGHAP CO., LTD.'
+    for n, group in enumerate(items, 1):             # 시트는 호기마다 하나씩
+        for inst in group:
+            form = by_id[inst['formId']]
+            label = f" {inst['label']}" if inst.get('label') else ''
+            ws = wb.create_sheet(sheet_name(f"{n}.{form['label']}{label}", used))
+            _a4(ws)
+            ws.sheet_view.showGridLines = False
+            (_conrod_sheet if form['layout'] == 'conrodGrid' else _journal_sheet)(ws, form, hd, inst)
+            ws.oddFooter.left.text = form.get('code', '')
+            ws.oddFooter.right.text = 'SUNJIN JONGHAP CO., LTD.'
 
 
 # ── 진입점 ────────────────────────────────────────────────────────────────────

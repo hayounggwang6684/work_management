@@ -140,7 +140,7 @@ const PhotoGrid = (() => {
         // 편집기에서 저장/복원하면 썸네일이 바뀌므로 캐시를 비우고 다시 불러온다.
         function editPhoto(photo) {
             PhotoEditor.open({
-                docId, photo,
+                docId, photo, frameAspect: PrintLogic.PHOTO_GEOMETRY[perPage].photo.w / PrintLogic.PHOTO_GEOMETRY[perPage].photo.h,       // 출력 사진칸 비율 (6장 4:3, 4장 16:9)
                 onSaved: async r => { touched(r); thumbs.delete(photo.id); await reload(); say('사진을 수정했습니다'); },
             });
         }
@@ -203,7 +203,7 @@ const PhotoGrid = (() => {
         function slotEl(slot) {
             const photo = bySlot.get(slot);
             const frame = h('div', {
-                class: 'aspect-[4/3] border-2 rounded flex items-center justify-center overflow-hidden bg-slate-50 select-none ' +
+                class: (perPage === 4 ? 'aspect-video' : 'aspect-[4/3]') + ' border-2 rounded flex items-center justify-center overflow-hidden bg-slate-50 select-none ' +
                        (photo ? 'border-slate-300' : 'border-dashed border-slate-300 text-slate-400 text-xs'),
                 title: photo ? '더블클릭: 수정 · 우클릭: 수정/제거/새 항목' : '더블클릭 또는 파일을 끌어다 놓기 · 우클릭: 입력',
             }, photo

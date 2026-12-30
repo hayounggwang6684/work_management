@@ -29,14 +29,16 @@ const MmPrint = (() => {
         linerpiston: {
             frame: [10.2, 32.5, 200.4, 275.9], titleTop: 21.2, hdrRowH: 7.13, gaugeY: 55.2, unitTextY: 61.5, remarksY: 261.5, footerY: 279.1,
             spec: { top: 68.5, x: [128.3, 146.8, 170.0, 193.1], rows: [9.2, 9.3, 9.3], labelPt: 8.2 },
+            diagram: { x: 23.4, y: 62.1, w: 96.4 },      // 엑셀 그룹 도형(라이너 단면 · 평면 · 피스톤)을 그림으로 내보낸 것
             tables: [{ top: 110.5, hdr: 10.1, row: 9.0 }, { top: 191.4, hdr: 10.1, row: 9.0 }],
             labelCols: [9.3, 9.3], x0: 12.6, titleX: 12.1, dataX0: 31.2, dataX1: 197.9,
         },
-        // 피스톤 핀: 엑셀은 표 두 개가 페이지를 넘기므로 행 높이를 8.2mm 로 줄였다 (빈 윗부분도 당김)
+        // 피스톤 핀: 엑셀은 표 두 개가 페이지를 넘기므로 행 높이를 7.3mm 로 줄이고, 틀 아래를 라이너 양식처럼 275.9 까지 늘려 도면(핀 단면 · 평면) 자리를 만들었다
         pistonpin: {
-            frame: [10.2, 32.5, 200.4, 266.0], titleTop: 21.2, hdrRowH: 7.13, gaugeY: 55.2, unitTextY: null, remarksY: 247.0, footerY: 279.1,
+            frame: [10.2, 32.5, 200.4, 275.9], titleTop: 21.2, hdrRowH: 7.13, gaugeY: 55.2, unitTextY: null, remarksY: 250.0, footerY: 279.1,
             spec: { top: 0, x: [0, 0, 0, 0], rows: [] },
-            tables: [{ top: 78.0, hdr: 10.1, row: 8.2 }, { top: 164.0, hdr: 10.1, row: 8.2 }],
+            diagram: { x: 74.2, y: 59.2, w: 73.0 },
+            tables: [{ top: 91.5, hdr: 10.1, row: 7.3 }, { top: 173.0, hdr: 10.1, row: 7.3 }],
             labelCols: [9.3, 9.3], x0: 12.6, titleX: 12.1, dataX0: 31.2, dataX1: 197.9,
         },
         // SJ-101 실린더 블록: F/A × D1~D3 (그룹 3줄, 칸 높이 12.2mm = 엑셀 두 줄), 규격 표 없음
@@ -123,12 +125,20 @@ const MmPrint = (() => {
         ];
     }
 
+    // 회사 직인 — 우측 하단 "SUNJIN JONGHAP CO., LTD." 라벨 위. 이미지는 출력 양식 설정의 직인(서비스레포트와 공용), 위치/크기/표시는 seal.mm.
+    function companySeal() {
+        const seal = PDM_LAYOUT.seal, at = seal.mm;
+        if (!at || !at.enabled || !seal.image) return [];
+        return [h('img', { src: seal.image, alt: '직인', 'data-seal': 'mm', style: `position:absolute;left:${at.x}mm;top:${at.y}mm;width:${at.w}mm;height:auto` })];
+    }
+
     const pageFooter = (geo, form) => [
         abs(`left:19.4mm;top:${geo.footerY}mm;font-size:10.8pt;font-family:${GOTHIC}`, form.code),
         abs(`right:19.4mm;top:${geo.footerY}mm;font-size:10.8pt;font-family:${GOTHIC}`, 'SUNJIN JONGHAP CO., LTD.'),
+        ...companySeal(),             // 맨 마지막 = 라벨 글자 위에 겹쳐 찍힌다
     ];
 
-    // 도면 없는 양식(피스톤 핀 등)은 아무것도 그리지 않는다
+    // 도면이 없는 양식(사용자 정의 양식에 도면을 안 올린 경우)은 아무것도 그리지 않는다
     function diagram(geo, form) {
         const src = form.diagramImage || PDM_MM_ASSETS['diagram_' + form.diagram];     // 사용자 정의 양식은 올린 도면, 내장 양식은 추출한 도면
         return src && geo.diagram ? h('img', { src, style: `position:absolute;left:${geo.diagram.x}mm;top:${geo.diagram.y}mm;width:${geo.diagram.w}mm` }) : '';
@@ -234,17 +244,27 @@ const MmPrint = (() => {
         ];
     }
 
-    function coverPage(header, indexLines, layout) {
+    // 표지에서 내용이 바뀌지 않는 부분 (틀·제목·밑줄·파란 띠·INDEX 제목). 출력과 편집 화면(mm_editor.js)이 같이 쓴다.
+    function coverStatic(layout) {
         const rule = (x0, x1, y) => abs(`left:${x0}mm;top:${y}mm;width:${x1 - x0}mm;border-top:.75pt solid #000`);
-        return h('section', { class: 'pdm-page' },
+        return [
             ...coverFrame(layout),
             center(45, 28, 'DETAIL REPORT OF', 'line-height:13mm'), center(59.5, 28, 'ENGINE MAINTENANCE', 'line-height:13mm'),
             rule(51.2, 159.7, 57.2), rule(51.2, 159.7, 58.3), rule(37.3, 165.5, 71.6), rule(37.3, 165.5, 72.6),
             abs(`${mmStyle(45.3, 91.4, 119.5, 28.8)}background:#DAEEF3`),
+            abs(`left:46mm;top:146.5mm;font-size:14.1pt;font-weight:bold;font-family:${SERIF}`, 'INDEX'),
+        ];
+    }
+
+    const INDEX_FONT = `font-size:12pt;font-weight:bold;font-family:${SERIF};white-space:nowrap`;
+
+    function coverPage(header, indexLines, layout) {
+        const gap = MmLogic.indexSpacing(indexLines.length);          // 줄 사이를 비우지 않고 1. 2. 3. … 이어서 (많으면 간격만 줄임)
+        return h('section', { class: 'pdm-page' },
+            ...coverStatic(layout),
             center(93.5, 18, header.coverEngine, 'line-height:9mm'),
             center(106.5, 26, header.coverShip ? `" ${header.coverShip} "` : '', `font-family:'Batang','바탕',${SERIF};line-height:13mm`),
-            abs(`left:46mm;top:146.5mm;font-size:14.1pt;font-weight:bold;font-family:${SERIF}`, 'INDEX'),
-            ...indexLines.map((line, i) => abs(`left:46mm;top:${163 + i * 7.97}mm;font-size:12pt;font-weight:bold;font-family:${SERIF};white-space:nowrap`, line)));
+            ...indexLines.map((line, i) => abs(`left:46mm;top:${MmLogic.INDEX_TOP + i * gap}mm;${INDEX_FONT}`, line)));
     }
 
     async function build({ doc, layout }) {
@@ -263,5 +283,5 @@ const MmPrint = (() => {
     const previewPage = (form, inst) => (form.layout === 'conrodGrid' ? conrodPage : journalPage)(form, inst, SAMPLE_HEADER);
 
     PrintView.register('measurement', build);
-    return { build, previewPage, GEO, coverFrame, center, abs, mmStyle, SERIF };
+    return { build, previewPage, GEO, coverFrame, coverStatic, center, abs, mmStyle, SERIF, INDEX_FONT };
 })();

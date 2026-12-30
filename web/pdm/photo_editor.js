@@ -109,15 +109,15 @@ const PhotoEditor = (() => {
         });
     }
 
-    // options: {docId, photo, onSaved(result)}
-    async function open({ docId, photo, onSaved }) {
+    // options: {docId, photo, onSaved(result), frameAspect(출력 사진칸 가로/세로, 기본 4:3)}
+    async function open({ docId, photo, onSaved, frameAspect = FRAME_ASPECT }) {
         const r = await eel.pdm_get_photo(photo.id)();
         if (!r.success) { alert(r.message); return; }
         const img = await loadImage(r.image);
         const NW = img.naturalWidth, NH = img.naturalHeight;
 
         const state = { ops: [], preview: null, tool: 'pen', color: DEFAULT_COLOR, width: DEFAULT_WIDTH,
-                        longEdge: Math.max(NW, NH), cropKey: JSON.stringify(FULL), cropAspect: FRAME_ASPECT };
+                        longEdge: Math.max(NW, NH), cropKey: JSON.stringify(FULL), cropAspect: frameAspect };
         const canvas = h('canvas', { class: 'bg-white shadow-lg max-w-full max-h-full', style: 'touch-action:none;cursor:crosshair' });
         const ctx = canvas.getContext('2d');
         const sizeInfo = h('span', { class: 'text-xs text-slate-300' });
@@ -235,7 +235,7 @@ const PhotoEditor = (() => {
         width.addEventListener('input', () => { state.width = Number(width.value); });
 
         const aspectSel = h('select', { class: 'text-sm rounded px-2 py-1 text-slate-900', title: '자르기 비율' },
-            h('option', { value: String(FRAME_ASPECT) }, '자르기 4:3 (사진칸)'), h('option', { value: '' }, '자르기 자유'));
+            h('option', { value: String(frameAspect) }, `자르기 ${Math.abs(frameAspect - 16 / 9) < 0.01 ? '16:9' : '4:3'} (사진칸)`), h('option', { value: '' }, '자르기 자유'));
         aspectSel.addEventListener('change', () => { state.cropAspect = aspectSel.value ? Number(aspectSel.value) : null; });
 
         const undo = () => { state.ops.pop(); changed(); };

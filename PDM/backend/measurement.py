@@ -4,6 +4,7 @@
 셀 값은 모두 문자열(빈칸 허용) — 음수/소수 표기를 그대로 보존하고, 모양(행·열 수)은 정의에 맞춰 보정한다.
 """
 import json
+import re
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
@@ -122,6 +123,8 @@ def _normalize_instance(raw: Dict[str, Any], forms: Dict[str, Dict[str, Any]]) -
     out = {'formId': form['id'], 'label': label,
            'phase': raw.get('phase') if raw.get('phase') in PHASES else '',
            'gaugeNo': _text(raw.get('gaugeNo'), MAX_TEXT_LEN)}
+    if raw.get('join') is True:                      # 앞 장의 호기 탭 (normalize_header 가 앞 장과 같은 양식인지 확인)
+        out['join'] = True
     if form['layout'] == 'conrodGrid':
         labels = raw.get('rowLabels') if isinstance(raw.get('rowLabels'), list) else default['rowLabels']
         out['rowLabels'] = [_text(labels[i], MAX_CELL_LEN) if i < len(labels) else '' for i in range(form['rowCount'])]
@@ -140,6 +143,28 @@ def _normalize_instance(raw: Dict[str, Any], forms: Dict[str, Dict[str, Any]]) -
     return out
 
 
+def item_groups(forms: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+    """표지 INDEX 한 줄 = 한 항목: 첫 장 + 뒤따르는 join 장(같은 양식 1호기·2호기·3호기 탭). 화면 mm_logic.js 의 itemsOf 와 같은 규칙."""
+    items: List[List[Dict[str, Any]]] = []
+    for i, f in enumerate(forms):
+        if i and f.get('join') and forms[i - 1].get('formId') == f.get('formId'):
+            items[-1].append(f)
+        else:
+            items.append([f])
+    return items
+
+
+def merge_labels(labels: List[str]) -> str:
+    """장 구분 라벨들을 한 줄로: 번호만 다르면 'NO.1,2,3 G/E', 아니면 'PORT, STBD'. 화면 mm_logic.js 의 mergeLabels 와 같은 규칙."""
+    ls = [x for x in labels if x]
+    if len(ls) < 2:
+        return ls[0] if ls else ''
+    parts = [re.match(r'^(.*?)(\d+)(\D*)$', x) for x in ls]
+    if all(parts) and all(p.group(1) == parts[0].group(1) and p.group(3) == parts[0].group(3) for p in parts):
+        return parts[0].group(1) + ','.join(p.group(2) for p in parts) + parts[0].group(3)
+    return ', '.join(ls)
+
+
 def normalize_header(header: Dict[str, Any]) -> Dict[str, Any]:
     """저장 전 검증/정리. 알 수 없는 양식은 ValueError. 같은 양식은 장마다 따로(최대 MAX_PER_FORM 장)."""
     out = {k: _text(header.get(k), MAX_TEXT_LEN) for k in COMMON_TEXT_KEYS}
@@ -149,6 +174,8 @@ def normalize_header(header: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(raw, dict):
             raise ValueError('계측 항목 형식이 올바르지 않습니다.')
         inst = _normalize_instance(raw, by_id)
+        if inst.get('join') and not (forms and forms[-1]['formId'] == inst['formId']):
+            del inst['join']                         # 붙일 앞 장이 없거나 양식이 다르면 별도 항목
         per_form[inst['formId']] = per_form.get(inst['formId'], 0) + 1
         if per_form[inst['formId']] > MAX_PER_FORM:
             raise ValueError(f"같은 양식은 최대 {MAX_PER_FORM}장까지 넣을 수 있습니다: {inst['formId']}")

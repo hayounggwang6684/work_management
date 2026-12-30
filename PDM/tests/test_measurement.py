@@ -103,6 +103,30 @@ def test_same_form_can_appear_on_several_pages_with_own_data():
     assert [f['tables']['outDia'][0][0] for f in out] == ['2', '9']
 
 
+def test_join_marks_a_tab_of_the_previous_same_form_and_is_dropped_otherwise():
+    """1호기·2호기·3호기 탭: join 은 같은 양식의 앞 장에 붙을 때만 남는다 (맨 앞/다른 양식이면 별도 항목)."""
+    header = M.build_header(INFO, 'u', date(2026, 9, 16))
+    tab = lambda fid, label: {**M.default_instance(fid, label), 'join': True}
+    header['forms'] = [tab('crankpin', 'a'), M.default_instance('crankpin', 'NO.1'), tab('crankpin', 'NO.2'), tab('conrod', 'x'),
+                       {**M.default_instance('crankpin', 'y'), 'join': 'yes'}]
+    out = M.normalize_header(header)['forms']
+    assert [bool(f.get('join')) for f in out] == [False, False, True, False, False]
+    assert all('join' not in f or f['join'] is True for f in out)
+    assert 'join' not in M.normalize_header({**header, 'forms': [M.default_instance('crankpin')]})['forms'][0]      # 예전 문서 모양 그대로
+
+
+def test_item_groups_and_merge_labels_match_the_screen_rules():
+    forms = [{'formId': 'a', 'label': 'NO.1 G/E'}, {'formId': 'a', 'label': 'NO.2 G/E', 'join': True},
+             {'formId': 'a', 'label': 'NO.3 G/E', 'join': True}, {'formId': 'b', 'label': '', 'join': True}, {'formId': 'a', 'label': ''}]
+    assert [len(g) for g in M.item_groups(forms)] == [3, 1, 1]
+    assert M.item_groups([]) == []
+    assert M.merge_labels(['NO.1 G/E', 'NO.2 G/E', 'NO.3 G/E']) == 'NO.1,2,3 G/E'
+    assert M.merge_labels(['1호기', '2호기']) == '1,2호기'
+    assert M.merge_labels(['PORT', 'STBD']) == 'PORT, STBD'
+    assert M.merge_labels(['NO.1 G/E', 'PORT']) == 'NO.1 G/E, PORT'
+    assert M.merge_labels(['', 'NO.2 G/E']) == 'NO.2 G/E' and M.merge_labels(['', '']) == '' and M.merge_labels([]) == ''
+
+
 def test_page_count_limits():
     header = M.build_header(INFO, 'u', date(2026, 9, 16))
     header['forms'] = [M.default_instance('crankpin') for _ in range(M.MAX_PER_FORM + 1)]

@@ -81,37 +81,103 @@ test('roleIds: 양식 정의에서 역할별 표 id', () => {
     assert.deepEqual(L.roleIds({ tables: [{ id: 't1', role: 'plain' }] }), { outer: undefined, inner: undefined, clearance: undefined });
 });
 
-const TPL = [{ id: 'crankpin' }, { id: 'mainjournal' }, { id: 'conrod' }];
 const inst = (formId, label = '') => ({ formId, label });
-
-test('sortForms: 양식 정의 순서로 정렬하되 같은 양식 안에서는 입력한 순서를 유지 (안정 정렬)', () => {
-    const forms = [inst('conrod', 'A'), inst('crankpin', '2호기'), inst('crankpin', '1호기'), inst('mainjournal')];
-    assert.deepEqual(L.sortForms(forms, TPL).map(f => `${f.formId}:${f.label}`),
-        ['crankpin:2호기', 'crankpin:1호기', 'mainjournal:', 'conrod:A']);
-    assert.equal(forms[0].formId, 'conrod');                 // 원본 불변
-});
+const labels = forms => forms.map(f => f.label);
 
 test('countOf: 양식별 장 수', () => {
     assert.equal(L.countOf([inst('crankpin'), inst('crankpin'), inst('conrod')], 'crankpin'), 2);
     assert.equal(L.countOf([], 'crankpin'), 0);
 });
 
-test('withPageCount: 늘리면 새 장을 뒤에 추가, 줄이면 뒤쪽 장부터 제거, 다른 양식은 그대로', () => {
-    const base = [inst('crankpin', '1호기'), inst('conrod', 'X')];
-    const made = [];
-    const up = L.withPageCount(base, 'crankpin', 3, i => { made.push(i); return inst('crankpin', `new${i}`); });
-    assert.deepEqual(up.map(f => f.label), ['1호기', 'new1', 'new2', 'X']);          // 같은 양식끼리 붙여서 추가
-    assert.deepEqual(made, [1, 2]);                          // 이미 있는 0번째는 새로 만들지 않는다
-    const down = L.withPageCount(up, 'crankpin', 1, () => { throw new Error('no new'); });
-    assert.deepEqual(down.map(f => f.label), ['1호기', 'X']);
-    assert.equal(L.withPageCount(base, 'conrod', 0, () => null).length, 1);
-    assert.equal(base.length, 2);                            // 원본 불변
+// join:true = 앞 장의 호기 탭. 장 배열은 평평하고, 항목(INDEX 한 줄) = 첫 장 + 이어지는 join 장들
+const tab = (formId, label = '') => ({ formId, label, join: true });
+
+test('itemsOf: join 장은 같은 양식의 앞 장에만 붙는다 (예전 문서·다른 양식이면 별도 항목)', () => {
+    assert.deepEqual(L.itemsOf([inst('a'), tab('a'), tab('a'), inst('b'), tab('a')]), [{ start: 0, end: 3 }, { start: 3, end: 4 }, { start: 4, end: 5 }]);
+    assert.deepEqual(L.itemsOf([inst('a'), inst('a')]), [{ start: 0, end: 1 }, { start: 1, end: 2 }]);      // join 없음 = 예전 문서
+    assert.deepEqual(L.itemsOf([tab('a')]), [{ start: 0, end: 1 }]);          // 맨 앞의 join 은 무시
+    assert.deepEqual(L.itemsOf([]), []);
 });
 
-test('droppedBy: 장 수를 줄일 때 사라질 장 (뒤쪽부터)', () => {
-    const forms = [inst('crankpin', 'a'), inst('crankpin', 'b'), inst('crankpin', 'c')];
-    assert.deepEqual(L.droppedBy(forms, 'crankpin', 1).map(f => f.label), ['b', 'c']);
-    assert.deepEqual(L.droppedBy(forms, 'crankpin', 3), []);
+test('mergeLabels: 번호만 다르면 NO.1,2,3 G/E, 아니면 쉼표로 이어 붙인다', () => {
+    assert.equal(L.mergeLabels(['NO.1 G/E', 'NO.2 G/E', 'NO.3 G/E']), 'NO.1,2,3 G/E');
+    assert.equal(L.mergeLabels(['1호기', '2호기']), '1,2호기');
+    assert.equal(L.mergeLabels(['PORT', 'STBD']), 'PORT, STBD');
+    assert.equal(L.mergeLabels(['NO.1 G/E', 'PORT']), 'NO.1 G/E, PORT');
+    assert.equal(L.mergeLabels(['NO.10 G/E', 'NO.11 G/E']), 'NO.10,11 G/E');
+    assert.equal(L.mergeLabels(['', 'NO.2 G/E']), 'NO.2 G/E');            // 빈 라벨은 건너뜀
+    assert.equal(L.mergeLabels(['', '']), '');
+});
+
+test('nextLabel: 마지막 호기 번호 + 1, 번호가 없으면 빈칸', () => {
+    assert.equal(L.nextLabel('NO.2 G/E'), 'NO.3 G/E');
+    assert.equal(L.nextLabel('9호기'), '10호기');
+    assert.equal(L.nextLabel('PORT'), '');
+    assert.equal(L.nextLabel(''), '');
+});
+
+test('indexLines: 한 항목의 호기 탭은 INDEX 한 줄로 합쳐 표기한다', () => {
+    const tpl = [{ id: 'crankpin', indexTitle: 'RECORD OF CRANK PIN BEARING' }, { id: 'conrod', indexTitle: 'RECORD OF CON ROD BIG END HOUSING' }];
+    const forms = [inst('crankpin', 'NO.1 G/E'), tab('crankpin', 'NO.2 G/E'), tab('crankpin', 'NO.3 G/E'), inst('conrod', 'NO.1 G/E')];
+    assert.deepEqual(L.indexLines(forms, tpl), ['1. RECORD OF CRANK PIN BEARING(NO.1,2,3 G/E)', '2. RECORD OF CON ROD BIG END HOUSING(NO.1 G/E)']);
+});
+
+test('addItem / addTab: 새 항목은 이 항목 아래(-1 이면 맨 끝), 호기 탭은 항목의 끝에 join 으로 붙는다', () => {
+    const base = [inst('a', '1'), tab('a', '2'), inst('b', '3')];
+    const withItem = L.addItem(base, 0, inst('x', 'N'));
+    assert.deepEqual(labels(withItem), ['1', '2', 'N', '3']);
+    assert.equal(withItem[2].join, false);
+    assert.deepEqual(labels(L.addItem(base, -1, inst('x', 'N'))), ['1', '2', '3', 'N']);
+    const withTab = L.addTab(base, 0, inst('a', '9'));
+    assert.deepEqual(labels(withTab), ['1', '2', '9', '3']);
+    assert.equal(withTab[2].join, true);
+    assert.equal(base.length, 3);                                           // 원본 불변
+});
+
+test('removeItem: 항목의 모든 호기를 함께 지운다', () => {
+    const base = [inst('a', '1'), tab('a', '2'), inst('b', '3')];
+    assert.deepEqual(labels(L.removeItem(base, 0)), ['3']);
+    assert.deepEqual(labels(L.removeItem(base, 1)), ['1', '2']);
+});
+
+test('removeTab: 첫 호기를 지우면 다음 호기가 첫 장이 되고, 앞 항목에 딸려 들어가지 않는다', () => {
+    const base = [inst('a', '1'), inst('a', '2'), tab('a', '3')];           // 항목 [1] [2,3]
+    const out = L.removeTab(base, 1);                                       // 2 삭제 → 3 은 [2,3] 의 첫 장이어야 함
+    assert.deepEqual(labels(out), ['1', '3']);
+    assert.deepEqual(L.itemsOf(out).length, 2);                             // 1 과 3 은 별도 항목 그대로
+    assert.deepEqual(labels(L.removeTab([inst('a', '1'), tab('a', '2')], 1)), ['1']);      // 탭만 지움
+});
+
+test('splitTab / mergeNext / canMergeNext: 탭 분리와 같은 양식 항목 묶기', () => {
+    const grouped = [inst('a', '1'), tab('a', '2'), tab('a', '3')];
+    const split = L.splitTab(grouped, 1);
+    assert.deepEqual(L.itemsOf(split), [{ start: 0, end: 1 }, { start: 1, end: 3 }]);      // 뒤의 탭은 따라간다
+    assert.equal(L.splitTab(grouped, 0), grouped);                                          // 첫 장은 그대로
+    const separate = [inst('a', '1'), inst('a', '2'), inst('b', '3')];
+    assert.equal(L.canMergeNext(separate, 0), true);
+    assert.equal(L.canMergeNext(separate, 1), false);                       // 다음 항목이 다른 양식
+    assert.equal(L.canMergeNext(separate, 2), false);                       // 마지막 항목
+    assert.deepEqual(L.itemsOf(L.mergeNext(separate, 0)), [{ start: 0, end: 2 }, { start: 2, end: 3 }]);
+    assert.equal(L.mergeNext(separate, 1), separate);
+});
+
+test('moveItem: 항목째 위/아래로 이동 (호기 탭은 함께), 범위를 벗어나면 그대로', () => {
+    const base = [inst('a', '1'), tab('a', '2'), inst('b', '3'), inst('c', '4')];
+    assert.deepEqual(labels(L.moveItem(base, 1, -1)), ['3', '1', '2', '4']);
+    assert.deepEqual(labels(L.moveItem(base, 0, 1)), ['3', '1', '2', '4']);
+    assert.deepEqual(labels(L.moveItem(base, 0, -1)), ['1', '2', '3', '4']);
+    assert.deepEqual(labels(L.moveItem(base, 2, 1)), ['1', '2', '3', '4']);
+    assert.deepEqual(labels(base), ['1', '2', '3', '4']);                    // 원본 불변
+    const same = L.moveItem([inst('a', '1'), inst('a', '2')], 0, 1);        // 같은 양식끼리 옮겨도 합쳐지지 않는다
+    assert.equal(L.itemsOf(same).length, 2);
+});
+
+test('indexSpacing: 9줄까지는 원본 간격(7.97mm), 많아지면 로고 위 75mm 안에 다 들어가게 줄인다', () => {
+    assert.equal(L.indexSpacing(0), 7.97);
+    assert.equal(L.indexSpacing(9), 7.97);
+    assert.equal(L.indexSpacing(10), 7.5);
+    assert.equal(L.indexSpacing(11), 6.81);
+    for (const n of [10, 11, 12, 20]) assert.ok(L.INDEX_TOP + L.indexSpacing(n) * n <= 238, `n=${n}`);
 });
 
 test('calcClearance perRow: 클리어런스 표가 4행(F/A × TB/PS)이면 행마다 계산한다', () => {

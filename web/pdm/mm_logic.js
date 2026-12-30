@@ -47,43 +47,81 @@ const MmLogic = (() => {
         return out;
     }
 
-    // 표지 INDEX 줄: "1. RECORD OF CRANK PIN BEARING(1호기)" — 장 구분 라벨이 없으면 괄호 생략
+    // ── 항목(INDEX 한 줄) = 첫 장 + 그 뒤에 join 으로 붙은 같은 양식의 장들(1호기·2호기·3호기 탭) ──
+    // forms 배열은 그대로 평평하다(장마다 인쇄 1쪽). join 은 "앞 장의 탭이다"라는 표시일 뿐이라 예전 문서는 전부 별도 항목으로 열린다.
+    // 서버 PDM/backend/measurement.py 의 item_groups / merge_labels 와 같은 규칙 — 고치면 같이 고칠 것.
+    const isTab = (forms, i) => i > 0 && !!forms[i].join && forms[i - 1].formId === forms[i].formId;
+    function itemsOf(forms) {      // [{start, end}] (end 는 포함하지 않는 끝)
+        const items = [];
+        forms.forEach((_, i) => { if (isTab(forms, i)) items[items.length - 1].end = i + 1; else items.push({ start: i, end: i + 1 }); });
+        return items;
+    }
+
+    // 장 구분 라벨들을 한 줄로: 번호만 다르면 "NO.1,2,3 G/E", 그 밖에는 "PORT, STBD"
+    function mergeLabels(labels) {
+        const ls = labels.filter(Boolean);
+        if (ls.length < 2) return ls[0] || '';
+        const parts = ls.map(l => /^(.*?)(\d+)(\D*)$/.exec(l));
+        if (parts.every(p => p && p[1] === parts[0][1] && p[3] === parts[0][3])) return parts[0][1] + parts.map(p => p[2]).join(',') + parts[0][3];
+        return ls.join(', ');
+    }
+    // 새 호기 탭의 라벨 추천: 마지막 라벨의 번호 +1 ("NO.2 G/E" → "NO.3 G/E"), 번호가 없으면 빈칸
+    const nextLabel = label => (/\d/.test(label || '') ? String(label).replace(/(\d+)(\D*)$/, (_, d, rest) => (Number(d) + 1) + rest) : '');
+
+    // 표지 INDEX 줄: "1. RECORD OF CRANK PIN BEARING(NO.1,2,3 G/E)" — 장 구분 라벨이 없으면 괄호 생략
     function indexLines(forms, templates) {
         const byId = Object.fromEntries(templates.map(t => [t.id, t]));
-        return forms.map((f, i) => `${i + 1}. ${byId[f.formId].indexTitle}${f.label ? `(${f.label})` : ''}`);
+        return itemsOf(forms).map(({ start, end }, n) => {
+            const label = mergeLabels(forms.slice(start, end).map(f => f.label));
+            return `${n + 1}. ${byId[forms[start].formId].indexTitle}${label ? `(${label})` : ''}`;
+        });
     }
 
-    // 양식 정의 순서로 정렬 (같은 양식 안에서는 입력한 순서 유지). 새 배열 반환.
-    function sortForms(forms, templates) {
-        const order = Object.fromEntries(templates.map((t, i) => [t.id, i]));
-        return forms.map((f, i) => [f, i]).sort((a, b) => order[a[0].formId] - order[b[0].formId] || a[1] - b[1]).map(x => x[0]);
-    }
+    // 표지 INDEX 줄 간격(mm). 9줄까지는 원본 양식 간격 그대로, 그보다 많으면 로고 위(약 75mm 구간)에 다 들어가게 줄인다.
+    const INDEX_TOP = 163, INDEX_ROOM = 75;
+    const indexSpacing = n => (n <= 9 ? 7.97 : Math.floor(INDEX_ROOM / n * 100) / 100);      // 내림 — 반올림하면 영역을 살짝 넘는다
 
+    // 표지 INDEX 에서 항목을 직접 넣고 빼고 옮기는 순수 함수들 (모두 새 배열 반환, 원본 불변)
+    const MAX_PER_FORM = 6;      // 같은 양식을 넣을 수 있는 최대 장 수 — 서버 measurement.MAX_PER_FORM 과 같게
     const countOf = (forms, formId) => forms.filter(f => f.formId === formId).length;
-
-    // 양식 하나의 장 수를 count 로 맞춘 새 배열. 늘리면 같은 양식 뒤에 makeInstance(번째)로 만든 장을 붙이고,
-    // 줄이면 뒤쪽 장부터 뺀다. 이미 있는 장(앞쪽)은 그대로 유지한다.
-    function withPageCount(forms, formId, count, makeInstance) {
-        const have = countOf(forms, formId);
-        if (count <= have) {
-            let seen = 0;
-            return forms.filter(f => f.formId !== formId || ++seen <= count);
-        }
-        const added = Array.from({ length: count - have }, (_, i) => makeInstance(have + i));
-        const lastAt = forms.map(f => f.formId).lastIndexOf(formId);
-        const at = lastAt >= 0 ? lastAt + 1 : forms.length;
-        return [...forms.slice(0, at), ...added, ...forms.slice(at)];
+    const insertAt = (forms, at, inst) => [...forms.slice(0, at), inst, ...forms.slice(at)];
+    const addItem = (forms, item, inst) => insertAt(forms, item < 0 ? forms.length : itemsOf(forms)[item].end, { ...inst, join: false });      // 새 항목 (item 번째 항목 아래, -1 이면 맨 끝)
+    const addTab = (forms, item, inst) => insertAt(forms, itemsOf(forms)[item].end, { ...inst, join: true });                                   // item 항목에 호기 탭 추가
+    const removeItem = (forms, item) => { const { start, end } = itemsOf(forms)[item]; return forms.filter((_, i) => i < start || i >= end); };
+    function removeTab(forms, at) {                // 장 하나 삭제. 항목의 첫 장을 지우면 다음 탭이 첫 장이 되고, 앞 항목에 딸려 들어가지 않게 join 을 푼다
+        const wasFirst = !isTab(forms, at), nextIsTab = at + 1 < forms.length && isTab(forms, at + 1);
+        const out = forms.filter((_, i) => i !== at);
+        if (wasFirst && nextIsTab) out[at] = { ...out[at], join: false };
+        return out;
     }
-
-    // 장 수를 count 로 줄일 때 사라질 장들 (확인 대화상자용)
-    const droppedBy = (forms, formId, count) => forms.filter(f => f.formId === formId).slice(count);
+    const splitTab = (forms, at) => (isTab(forms, at) ? forms.map((f, i) => (i === at ? { ...f, join: false } : f)) : forms);       // 탭을 앞 항목에서 떼어 별도 항목으로 (뒤 탭들은 따라간다)
+    function canMergeNext(forms, item) {
+        const items = itemsOf(forms);
+        return item + 1 < items.length && forms[items[item].start].formId === forms[items[item + 1].start].formId;
+    }
+    const mergeNext = (forms, item) => {           // 다음 항목(같은 양식)을 이 항목의 탭으로 합친다. 장 수는 그대로
+        if (!canMergeNext(forms, item)) return forms;
+        const at = itemsOf(forms)[item + 1].start;
+        return forms.map((f, i) => (i === at ? { ...f, join: true } : f));
+    };
+    function moveItem(forms, item, delta) {        // 항목째 위(-1)/아래(+1)로. 범위를 벗어나면 그대로
+        const items = itemsOf(forms), to = item + delta;
+        if (to < 0 || to >= items.length || item < 0 || item >= items.length) return forms;
+        const blocks = items.map(({ start, end }) => forms.slice(start, end));
+        [blocks[item], blocks[to]] = [blocks[to], blocks[item]];
+        return blocks.flat();
+    }
 
     const makerTypeFor = (header, label) => [header.makerType, label].filter(Boolean).join(' ');
 
     // "Unit : ( 89.91 ) - C/100 mm" (기준값이 비면 직접 쓸 빈칸)
     const formatUnit = (base, op) => `Unit : ( ${base || '        '} ) ${op} C/100 mm`;
 
-    return { parseNum, calcClearance, roleIds, applyPaste, indexLines, sortForms, countOf, withPageCount, droppedBy, makerTypeFor, formatUnit };
+    return {
+        parseNum, calcClearance, roleIds, applyPaste, indexLines, INDEX_TOP, indexSpacing, MAX_PER_FORM, countOf,
+        isTab, itemsOf, mergeLabels, nextLabel, addItem, addTab, removeItem, removeTab, splitTab, canMergeNext, mergeNext, moveItem,
+        makerTypeFor, formatUnit,
+    };
 })();
 
 if (typeof module !== 'undefined') module.exports = MmLogic;
