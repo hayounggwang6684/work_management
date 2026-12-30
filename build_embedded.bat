@@ -134,7 +134,7 @@ xcopy /E /I /Y "web" "%BUILD_DIR%\app\web" >nul
 echo     web\ 복사 완료
 
 REM PDM 폴더 복사 (공사현황/서비스레포트/계측지 — tests 제외). src 와 같은 app 루트에 두어야 import PDM 이 된다
-xcopy /E /I /Y /EXCLUDE:build_pdm_exclude.txt "PDM" "%BUILD_DIR%pp\PDM" >nul
+xcopy /E /I /Y /EXCLUDE:build_pdm_exclude.txt "PDM" "%BUILD_DIR%\app\PDM" >nul
 echo     PDM\ 복사 완료
 
 REM vendor folder (pure-python pypdf for PDF reading; loaded by PDM/backend/pypdf_loader.py)
@@ -143,6 +143,22 @@ if exist "vendor" (
     echo     vendor\ copied
 ) else (
     echo [WARN] vendor\ not found - pypdf will be missing
+)
+
+REM Microsoft Visual C++ 2015-2022 x64 재배포 패키지 — 설치파일이 런타임 없는 PC 에서 같이 설치한다 (build_installer.iss [Run])
+REM 임베디드 Python 의 C 확장(greenlet 등)이 msvcp140.dll 을 필요로 해서, 없으면 앱이 메시지 없이 안 뜬다.
+set VCREDIST_FILE=vc_redist.x64.exe
+set VCREDIST_URL=https://aka.ms/vs/17/release/vc_redist.x64.exe
+mkdir "%BUILD_DIR%\redist" 2>nul
+if not exist "%VCREDIST_FILE%" (
+    echo     VC++ 런타임 다운로드 중: %VCREDIST_URL%
+    powershell -Command "Invoke-WebRequest -Uri '%VCREDIST_URL%' -OutFile '%VCREDIST_FILE%'"
+)
+if exist "%VCREDIST_FILE%" (
+    copy /Y "%VCREDIST_FILE%" "%BUILD_DIR%\redist\vc_redist.x64.exe" >nul
+    echo     redist\vc_redist.x64.exe ready
+) else (
+    echo [WARN] VC++ 런타임 다운로드 실패 - 설치파일이 런타임 없는 PC 에서 실행되지 않습니다. %VCREDIST_FILE% 를 이 폴더에 직접 두고 다시 빌드하세요.
 )
 
 REM config 폴더 복사 (settings.json 제외 - 개인 토큰/경로 포함되어 배포 금지)

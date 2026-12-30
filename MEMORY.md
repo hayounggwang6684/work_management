@@ -104,6 +104,13 @@
 
 ## Bug Fixes Applied
 
+### 2026-12-30: 설치본 3.1.0 이 깨끗한 PC 에서 아무 메시지 없이 안 뜸 (VC++ 런타임 누락)
+
+- 증상: 설치 후 바로가기를 눌러도 창이 안 뜸. `pythonw.exe` 로 실행하고 로그도 안 남아 원인이 안 보인다. (참고: `main.py` 는 일반 권한이면 UAC 로 관리자 재실행 후 조용히 종료하므로, 일반 권한 콘솔 실행은 출력 없이 끝난다 — 진단하려면 관리자 검사만 우회해서 실행.)
+- 원인: 임베디드 Python 은 `vcruntime140*.dll` 만 들고 있고 `msvcp140.dll` 이 없다. VC++ 2015-2022 x64 런타임이 없는 PC 에서 `eel → gevent → greenlet` 이 `ImportError: DLL load failed while importing _greenlet`.
+- 수정: 설치파일이 런타임이 없을 때만 `vc_redist.x64.exe` 를 설치(`build_installer.iss` [Files]/[Run]/[Code], 레지스트리 `VisualStudio\14.0\VC\Runtimes\X64 Installed=1` 로 판별, 설치 프로그램이 일반 권한이라 `shellexec` 로 UAC). `build_embedded.bat` 가 마이크로소프트 공식 주소에서 받아 `build_embedded\redist` 에 둔다(프로젝트 루트에 캐시). **패치(ZIP)로는 못 고치므로 설치파일을 다시 빌드해야 한다**(이 PC 에는 ISCC 없음 — 컴파일 미검증).
+- 이미 설치된 PC: `winget install Microsoft.VCRedist.2015+.x64` 로 런타임만 설치하면 된다.
+
 ### 2026-10-13: PDM 인쇄가 본체에서 백지로 나옴
 
 - 원인: 본체 `web/index.html` 의 `@media print { body * { visibility: hidden } … }`(연차 보고서용)가 PDM 출력 영역까지 숨김. 단독 실행/헤드리스 PDF 에서는 이 CSS 가 없어 재현되지 않았다.
