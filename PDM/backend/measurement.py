@@ -138,6 +138,10 @@ def _normalize_instance(raw: Dict[str, Any], forms: Dict[str, Dict[str, Any]]) -
     base_in = raw.get('unitBase') if isinstance(raw.get('unitBase'), dict) else {}
     out['unitBase'] = {tid: _text(base_in.get(tid, v), MAX_CELL_LEN) for tid, v in default['unitBase'].items()}
     tables_in = raw.get('tables') if isinstance(raw.get('tables'), dict) else {}
+    op_in = raw.get('unitOp') if isinstance(raw.get('unitOp'), dict) else {}
+    ops = {tid: op_in[tid] for tid in out['unitBase'] if op_in.get(tid) in ('+', '-', '±')}      # 화면에서 바꾼 부호만 저장
+    if ops:
+        out['unitOp'] = ops
     out['tables'] = {t['id']: _grid(tables_in.get(t['id']), len(t['rows']), t['cols']) for t in form['tables']}
     out['remarks'] = _text(raw.get('remarks'), MAX_REMARKS_LEN)
     return out

@@ -13,13 +13,15 @@ const MmLogic = (() => {
     //   perRow=false(기본): 반환 [[F 열별 값], [A 열별 값]] — TB/PS 방향별로 구해 그 중 큰 값 (가정 — 규칙이 다르면 이 함수만 고치면 된다)
     //   perRow=true      : 클리어런스 표가 외경/안지름 표와 같은 행 구성(F/A × TB/PS)일 때 — 행마다 그대로 계산
     // 문자열(계산 불가는 ''). ids: 외경/안지름 표의 id (양식 정의의 role 이 outer/inner 인 표). 내장 양식은 outDia/innerDia.
-    function calcClearance(tables, unitBase, ids = { outer: 'outDia', inner: 'innerDia' }, perRow = false) {
+    // ops: 화면에서 고른 부호 {outer, inner} — '-' 는 기준 − C/100, '+' 와 '±'(값에 부호를 같이 적음)는 기준 + C/100
+    function calcClearance(tables, unitBase, ids = { outer: 'outDia', inner: 'innerDia' }, perRow = false, ops = {}) {
+        const outSign = (ops.outer || '-') === '-' ? -1 : 1, innerSign = (ops.inner || '+') === '-' ? -1 : 1;
         const out = tables[ids.outer], inner = tables[ids.inner];
         const outBase = parseNum(unitBase[ids.outer]), innerBase = parseNum(unitBase[ids.inner]);
         const cols = out[0].length;
         const one = (r, c) => {
             const o = parseNum(out[r][c]), i = parseNum(inner[r][c]);
-            return o === null || i === null ? null : (innerBase + i / 100) - (outBase - o / 100);
+            return o === null || i === null ? null : (innerBase + innerSign * i / 100) - (outBase + outSign * o / 100);
         };
         const blank = () => Array(cols).fill('');
         if (outBase === null || innerBase === null) return perRow ? out.map(blank) : [blank(), blank()];
@@ -114,13 +116,24 @@ const MmLogic = (() => {
 
     const makerTypeFor = (header, label) => [header.makerType, label].filter(Boolean).join(' ');
 
+    // 새 호기 탭에 1번 탭의 기준값(STANDARD/LIMIT, Unit 기준값·부호, 콘로드 Original 등)을 옮긴 새 장. 측정값은 옮기지 않고, 1번 탭의 빈 칸은 덮지 않는다.
+    function copyStandards(from, to) {
+        const filled = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v !== ''));
+        const out = { ...to };
+        for (const f of ['original', 'std', 'limit', 'torque']) if (from[f]) out[f] = from[f];
+        if (to.spec) out.spec = Object.fromEntries(Object.entries(to.spec).map(([id, v]) => [id, { ...v, ...filled(from.spec?.[id]) }]));
+        if (to.unitBase) out.unitBase = { ...to.unitBase, ...filled(from.unitBase) };
+        if (from.unitOp) out.unitOp = { ...from.unitOp };
+        return out;
+    }
+
     // "Unit : ( 89.91 ) - C/100 mm" (기준값이 비면 직접 쓸 빈칸)
     const formatUnit = (base, op) => `Unit : ( ${base || '        '} ) ${op} C/100 mm`;
 
     return {
         parseNum, calcClearance, roleIds, applyPaste, indexLines, INDEX_TOP, indexSpacing, MAX_PER_FORM, countOf,
         isTab, itemsOf, mergeLabels, nextLabel, addItem, addTab, removeItem, removeTab, splitTab, canMergeNext, mergeNext, moveItem,
-        makerTypeFor, formatUnit,
+        makerTypeFor, formatUnit, copyStandards,
     };
 })();
 

@@ -74,7 +74,7 @@ function showChoice(title, message, buttons) {
             onmousedown: e => { if (e.target === overlay) done(null); },
         }, h('div', { class: 'bg-white rounded-lg shadow-xl p-5 w-96' },
             h('h3', { class: 'font-bold text-lg mb-2' }, title),
-            h('p', { class: 'text-sm text-slate-600 mb-4' }, message),
+            h('p', { class: 'text-sm text-slate-600 mb-4 whitespace-pre-line' }, message),
             h('div', { class: 'flex flex-wrap justify-end gap-2' }, buttons.map(b => h('button', {
                 class: 'px-3 py-1.5 rounded ' + (b.primary ? 'bg-blue-600 text-white' : 'bg-slate-200'),
                 onclick: () => done(b.value),

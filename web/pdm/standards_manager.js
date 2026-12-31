@@ -16,7 +16,7 @@ const StandardsManager = (() => {
         let rows = res.rows;
         const groups = [...new Set(res.fields.map(f => f.group))];
         const status = h('span', { class: 'text-sm text-slate-500' });
-        const listBox = h('div'), editBox = h('div');
+        const listBox = h('div'), editBox = h('div'), requestBox = h('div');
         let query = '';
 
         const paintList = () => {
@@ -73,6 +73,35 @@ const StandardsManager = (() => {
             editBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
 
+        // 승인 대기 요청 (관리자) — 값을 확인·수정한 뒤 승인하면 표준값에 저장, 반려하면 버린다
+        async function paintRequests() {
+            if (!canManage) return;
+            const r = await eel.pdm_list_standard_requests()();
+            if (!r.success) { status.textContent = '⚠ ' + r.message; return; }
+            const labels = Object.fromEntries(res.fields.map(f => [f.key, `${f.group} ${f.label}`]));
+            requestBox.replaceChildren(...(r.requests.length ? [h('section', { class: 'bg-amber-50 border-2 border-amber-300 rounded-lg p-4 space-y-3' },
+                h('h2', { class: 'font-bold' }, `승인 대기 ${r.requests.length}건`), ...r.requests.map(requestCard(labels)))] : []));
+        }
+        const requestCard = labels => req => {
+            const draft = structuredClone({ maker: req.maker, model: req.model, data: req.data });
+            const input = (value, onInput) => { const i = h('input', { class: INPUT, value, maxlength: 60 }); i.addEventListener('input', () => onInput(i.value.trim())); return i; };
+            const decide = async row => {
+                const r = await eel.pdm_decide_standard_request(req.id, row)();
+                if (!r.success) { status.textContent = '⚠ ' + r.message; return; }
+                status.textContent = row ? '승인해 표준값에 저장했습니다' : '반려했습니다';
+                rows = (await eel.pdm_list_standards()()).rows; paintList(); await paintRequests();
+            };
+            return h('div', { class: 'bg-white rounded border p-3 space-y-2' },
+                h('p', { class: 'text-xs text-slate-500' }, `요청자 ${req.requestedBy || '-'} · ${req.docTitle} · 입력된 엔진명 "${req.engine}" · ${req.requestedAt}`),
+                h('div', { class: 'grid grid-cols-4 gap-2' },
+                    h('label', { class: 'text-xs text-slate-500' }, '제조사', input(draft.maker, v => { draft.maker = v; })),
+                    h('label', { class: 'text-xs text-slate-500' }, '엔진 모델', input(draft.model, v => { draft.model = v; })),
+                    ...Object.entries(draft.data).map(([k, v]) => h('label', { class: 'text-xs text-slate-500' }, labels[k] || k, input(v, x => { draft.data[k] = x; })))),
+                h('div', { class: 'flex gap-2' },
+                    h('button', { class: 'px-4 py-1 rounded bg-blue-600 text-white text-sm', onclick: () => decide(draft) }, '승인'),
+                    h('button', { class: 'px-3 py-1 rounded bg-red-100 text-red-700 text-sm', onclick: () => decide(null) }, '반려')));
+        };
+
         async function openImport() {
             const area = h('textarea', { class: 'w-full h-48 border border-slate-300 rounded p-2 text-xs font-mono', placeholder: '엑셀 "표준" 시트에서 (엔진모델 열 A부터 AP까지) 행들을 복사해 붙여넣으세요. 머리글 줄은 자동으로 건너뜁니다.' });
             const run = h('button', { class: 'px-4 py-1 rounded bg-blue-600 text-white' }, '가져오기');
@@ -98,6 +127,7 @@ const StandardsManager = (() => {
                 h('h1', { class: 'font-bold text-lg' }, '계측 표준값'),
                 ...(canManage ? [] : [h('span', { class: 'text-sm text-amber-600' }, '관리자만 변경할 수 있습니다 (보기 전용)')]), status),
             h('div', { class: 'max-w-7xl mx-auto space-y-3' },
+                requestBox,
                 h('div', { class: 'bg-white rounded-lg shadow p-4 space-y-3' },
                     h('div', { class: 'flex items-center gap-3' }, search,
                         ...(canManage ? [h('button', { class: 'px-3 py-1 rounded bg-slate-100 hover:bg-slate-200 text-sm', onclick: () => openEdit(null) }, '＋ 새 엔진'),
@@ -105,6 +135,7 @@ const StandardsManager = (() => {
                     listBox),
                 editBox));
         paintList();
+        await paintRequests();
     }
 
     return { render };

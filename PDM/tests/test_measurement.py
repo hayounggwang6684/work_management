@@ -191,3 +191,10 @@ def test_normalize_header_loads_the_form_list_only_once(monkeypatch):
     assert len(out['forms']) == 4 and len(calls) == 1
     with pytest.raises(ValueError):
         M.normalize_header({'forms': [{'formId': 'nope'}]})
+
+
+def test_unit_sign_choice_is_saved_only_for_known_signs_and_unit_tables():
+    from PDM.backend import measurement
+    out = measurement.normalize_header({'forms': [{'formId': 'crankpin', 'unitOp': {'outDia': '±', 'innerDia': 'x', 'clearance': '+'}}]})
+    assert out['forms'][0]['unitOp'] == {'outDia': '±'}
+    assert 'unitOp' not in measurement.normalize_header({'forms': [{'formId': 'crankpin'}]})['forms'][0]

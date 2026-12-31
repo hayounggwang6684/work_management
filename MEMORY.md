@@ -106,6 +106,10 @@
 
 > v3.1.2 (2026-12-31): 계측지 직인 위치 15mm 올림(y 244.3), 서비스레포트 4장 사진칸 확대. 참고: `PDM/tests/test_service_report.py` 의 layout API 테스트는 `adapters.py` 기본 DB 경로(옛 PC)가 없으면 실패한다 — `PDM_DB_DIR` 로 임시 폴더를 주면 통과.
 
+> 2026-12-31: 계측지 Unit 부호 `+ / - / ±` 선택(`inst.unitOp`, 바꾼 것만 저장). 새 호기 탭은 1번 탭의 기준값을 복사(`MmLogic.copyStandards`, 측정값 제외).
+
+> 2026-12-31: 표준값 등록 요청/승인 — 계측지를 직접 [저장]하면 표준값에 없는 기준값을 요청할지 묻고(`pdm_standard_proposal`/`pdm_request_standard`, write), 관리자가 계측 표준값 화면에서 승인·반려(`pdm_decide_standard_request`, admin). 테이블 `pdm_standard_requests`. 값은 서버가 저장된 문서에서 읽는다.
+
 ## Bug Fixes Applied
 
 ### 2026-12-30: 설치본 3.1.0 이 깨끗한 PC 에서 아무 메시지 없이 안 뜸 (VC++ 런타임 누락)

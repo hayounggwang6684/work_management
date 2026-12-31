@@ -8,7 +8,7 @@
 const EditorBar = (() => {
     let active = null;       // 지금 열려 있는 편집기 바 — 본체 상단 저장 버튼이 이 문서를 저장한다
     // options: {doc, onBack, getHeader() → header, maxWidthClass, onReload() — 있으면 [불러오기] 버튼을 보인다 (가져온 뒤 편집기를 다시 그림)}
-    function create({ doc, onBack, getHeader, maxWidthClass = 'max-w-3xl', onReload = null }) {
+    function create({ doc, onBack, getHeader, maxWidthClass = 'max-w-3xl', onReload = null, onSaved = null }) {
         let current = doc;
         const status = h('span', { class: 'text-sm text-slate-500' });
         const titleInput = h('input', {
@@ -17,7 +17,7 @@ const EditorBar = (() => {
         });
 
         // asDraft: 임시 저장 (작성자 전용 유지). 아니면 일반 저장 — 임시 문서였다면 이때 공개된다.
-        async function save(asDraft = false) {
+        async function save(asDraft = false, quiet = false) {
             const header = getHeader();
             const title = titleInput.value.trim() || current.title;
             const r = await eel.pdm_save_document(current.id, current.updatedAt, title, header, asDraft)();
@@ -26,6 +26,7 @@ const EditorBar = (() => {
                 titleInput.value = title;
                 status.textContent = (asDraft && r.isPrivate ? '임시 저장됨 (작성자만 볼 수 있음) ' : '저장됨 ') + new Date().toLocaleTimeString();
                 paintPrivacy();
+                if (!asDraft && !quiet) onSaved?.();      // 사용자가 직접 [저장]했을 때만 (인쇄/엑셀 전 자동 저장은 제외)
                 return true;
             }
             status.textContent = r.conflict ? '⚠ ' + r.message + ' — 새로고침 후 다시 시도하세요' : '⚠ ' + r.message;
@@ -33,7 +34,7 @@ const EditorBar = (() => {
         }
 
         // 인쇄는 DB 에 저장된 내용을 쓰므로 먼저 저장한다 (충돌 등으로 저장 실패하면 인쇄하지 않음).
-        const persist = () => save(!!current.isPrivate);        // 임시 문서는 임시로, 공개 문서는 그대로 저장
+        const persist = () => save(!!current.isPrivate, true);        // 임시 문서는 임시로, 공개 문서는 그대로 저장
         const print = async () => { if (await persist()) PrintView.open(current.id); };
 
         // 엑셀(.xlsx)로 내보내기 — 저장된 내용을 쓰므로 먼저 저장한다. 브라우저 다운로드로 파일을 받는다.

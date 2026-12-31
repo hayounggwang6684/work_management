@@ -55,6 +55,19 @@ CREATE TABLE IF NOT EXISTS pdm_engine_standards (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_pdm_engine_standards_key ON pdm_engine_standards(upper(maker), upper(model));
 CREATE TABLE IF NOT EXISTS pdm_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS pdm_standard_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    maker TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL,
+    data_json TEXT NOT NULL DEFAULT '{}',
+    engine TEXT NOT NULL DEFAULT '',
+    doc_title TEXT NOT NULL DEFAULT '',
+    requested_by TEXT NOT NULL DEFAULT '',
+    requested_at TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    status TEXT NOT NULL DEFAULT 'pending',
+    decided_by TEXT NOT NULL DEFAULT '',
+    decided_at TEXT NOT NULL DEFAULT ''
+);
 '''
 
 
@@ -198,6 +211,53 @@ def apply_patch(instance: Dict[str, Any], patch: Dict[str, Any]) -> Dict[str, An
     return out
 
 
+# ── 등록 요청 (계측지에 입력한 기준값 → 관리자 승인 → 표준값) ──────────────────
+
+def values_from_forms(forms: List[Dict[str, Any]]) -> Dict[str, str]:
+    """계측지의 기준값 칸(FILL_MAP 의 반대 방향) → 표준값 data. 같은 키는 앞 장(1번 탭)이 우선. 측정값은 읽지 않는다."""
+    out: Dict[str, str] = {}
+
+    def put(key: str, value: Any) -> None:
+        value = clean_value(value)
+        if value:
+            out.setdefault(key, value)
+
+    for inst in forms:
+        plan = FILL_MAP.get(inst.get('formId'), {})
+        for spec_id, (std_key, limit_key) in plan.get('spec', {}).items():
+            entry = (inst.get('spec') or {}).get(spec_id) or {}
+            put(std_key, entry.get('standard'))
+            put(limit_key, entry.get('limit'))
+        for table_id, key in plan.get('base', {}).items():
+            put(key, (inst.get('unitBase') or {}).get(table_id))
+        for field, key in plan.get('extra', {}).items():
+            put(key, inst.get(field))
+    # 콘로드 Original 은 새 장에 양식 기본값이 미리 들어 있다 — 다른 콘로드 값을 하나도 안 적었으면 입력으로 보지 않는다
+    if not any(k in out for k in ('conrod_std', 'conrod_limit', 'conrod_torque')):
+        out.pop('conrod_original', None)
+    return out
+
+
+def build_proposal(engine: str, forms: List[Dict[str, Any]], rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """표준값에 없는 것만 {maker, model, data}. 등록된 엔진이면 빈 칸만, 없는 엔진이면 새 행. 요청할 게 없거나 엔진을 못 정하면 None."""
+    engine = ' '.join(str(engine or '').split())
+    if not engine:
+        return None
+    found = match_engine(engine, rows)
+    row = found['standard']
+    if row is None and found['candidates']:
+        return None                                        # 후보가 여럿 — 어느 엔진인지 정할 수 없다
+    values = values_from_forms(forms)
+    if row:
+        maker, model = row['maker'], row['model']
+        values = {k: v for k, v in values.items() if not row['data'].get(k)}
+    else:
+        maker, _, model = engine.partition(' ')
+        if not model:
+            maker, model = '', maker
+    return {'maker': maker, 'model': model, 'data': values} if values else None
+
+
 # ── 저장소 ────────────────────────────────────────────────────────────────────
 
 def _row(record) -> Dict[str, Any]:
@@ -273,3 +333,55 @@ class StandardsStore:
 
     def match(self, engine: str) -> Dict[str, Any]:
         return match_engine(engine, self.list())
+
+    def requests(self) -> List[Dict[str, Any]]:
+        """승인 대기 요청 (오래된 것부터)."""
+        with self._db.connect() as conn:
+            return [{'id': r['id'], 'maker': r['maker'], 'model': r['model'], 'data': json.loads(r['data_json'] or '{}'),
+                     'engine': r['engine'], 'docTitle': r['doc_title'], 'requestedBy': r['requested_by'], 'requestedAt': r['requested_at']}
+                    for r in conn.execute("SELECT * FROM pdm_standard_requests WHERE status = 'pending' ORDER BY id")]
+
+    def propose(self, engine: str, forms: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        """build_proposal 에서 이미 대기 중인 같은 값은 뺀다."""
+        found = build_proposal(engine, forms, self.list())
+        if not found:
+            return None
+        key = (found['maker'].upper(), found['model'].upper())
+        waiting = {(k, v) for r in self.requests() if (r['maker'].upper(), r['model'].upper()) == key for k, v in r['data'].items()}
+        data = {k: v for k, v in found['data'].items() if (k, v) not in waiting}
+        return {**found, 'data': data} if data else None
+
+    def request(self, proposal: Dict[str, Any], engine: str, doc_title: str, user: str) -> None:
+        """같은 엔진의 대기 요청이 있으면 값을 합치고, 없으면 새로 만든다."""
+        row = normalize_row(proposal)
+        with self._db.connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            old = conn.execute("SELECT id, data_json FROM pdm_standard_requests WHERE status = 'pending' AND upper(maker) = ? AND upper(model) = ?",
+                               (row['maker'].upper(), row['model'].upper())).fetchone()
+            data = {**(json.loads(old['data_json']) if old else {}), **row['data']}
+            blob = json.dumps(data, ensure_ascii=False)
+            if old:
+                conn.execute('UPDATE pdm_standard_requests SET data_json=?, engine=?, doc_title=?, requested_by=?, requested_at=datetime(\'now\',\'localtime\') WHERE id=?',
+                             (blob, engine, doc_title, user, old['id']))
+            else:
+                conn.execute('INSERT INTO pdm_standard_requests (maker, model, data_json, engine, doc_title, requested_by) VALUES (?,?,?,?,?,?)',
+                             (row['maker'], row['model'], blob, engine, doc_title, user))
+
+    def decide(self, request_id: int, user: str, approved_row: Optional[Dict[str, Any]] = None) -> None:
+        """approved_row(관리자가 확인·수정한 {maker, model, data})가 있으면 표준값에 반영하고 승인, 없으면 반려. 한 트랜잭션."""
+        row = normalize_row(approved_row) if approved_row is not None else None
+        with self._db.connect() as conn:
+            conn.execute('BEGIN IMMEDIATE')
+            cur = conn.execute("UPDATE pdm_standard_requests SET status=?, decided_by=?, decided_at=datetime('now','localtime') WHERE id=? AND status='pending'",
+                               ('approved' if row else 'rejected', user, request_id))
+            if cur.rowcount == 0:
+                raise ValueError('이미 처리되었거나 없는 요청입니다. 목록을 새로 고치세요.')
+            if row is None:
+                return
+            old = conn.execute('SELECT * FROM pdm_engine_standards WHERE upper(maker) = ? AND upper(model) = ?',
+                               (row['maker'].upper(), row['model'].upper())).fetchone()
+            if old:
+                merged = {'maker': old['maker'], 'model': old['model'], 'data': {**_row(old)['data'], **row['data']}}
+                self._write(conn, merged, user, old['id'])
+            else:
+                self._write(conn, row, user, None)

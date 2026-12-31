@@ -295,7 +295,7 @@ def _journal_sheet(ws: Worksheet, form: Dict[str, Any], header: Dict[str, Any], 
         row += 1
         unit = ''
         if table.get('unit'):
-            unit = f"   Unit : ( {inst['unitBase'].get(table['id'], '')} ) {table['unit']['op']} C/100 mm"
+            unit = f"   Unit : ( {inst['unitBase'].get(table['id'], '')} ) {(inst.get('unitOp') or {}).get(table['id'], table['unit']['op'])} C/100 mm"
         _merge(ws, f'A{row}:{get_column_letter(ncols)}{row}', f"■ {table['title']}{unit}", bold=True, align=LEFT)
         row += 1
         _merge(ws, f'A{row}:B{row}', f"Position / {table['colLabel'].replace(chr(10), ' ')}", bold=True, border=True, fill=HEAD_FILL, size=8)

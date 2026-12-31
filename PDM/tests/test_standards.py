@@ -236,3 +236,21 @@ def test_cylinder_block_bore_becomes_the_unit_base_when_numeric():
     assert standards.fill_patch('cylblock', {'block_bore': '111'})['unitBase'] == {'bore': '111'}
     odd = standards.fill_patch('cylblock', {'block_bore': '0.05~0.12'})                   # 범위 표기는 기준값이 될 수 없으니 안내로만
     assert odd['unitBase'] == {} and any('0.05~0.12' in n for n in odd['notes'])
+
+
+def test_request_is_only_for_missing_values_and_admin_approval_writes_them(tmp_path):
+    from PDM.backend.pdm_db import PdmDb
+    store = standards.StandardsStore(PdmDb(tmp_path / 'pdm.db'))
+    forms = [{'formId': 'crankpin', 'spec': {'primary': {'standard': '96.95', 'limit': '0.05'}}, 'unitBase': {'outDia': '96.95'}},
+             {'formId': 'conrod', 'original': '95', 'std': '', 'limit': '', 'torque': ''}]
+    proposal = store.propose('TESTMAKER ZZ9', forms)
+    assert proposal == {'maker': 'TESTMAKER', 'model': 'ZZ9', 'data': {'crankpin_std': '96.95', 'crankpin_limit': '0.05'}}
+    store.request(proposal, 'TESTMAKER ZZ9', '문서', '작성자')
+    assert store.propose('TESTMAKER ZZ9', forms) is None                      # 이미 대기 중
+    assert store.match('TESTMAKER ZZ9')['standard'] is None                   # 승인 전에는 표준값에 없음
+    waiting = store.requests()[0]
+    store.decide(waiting['id'], '관리자', {'maker': 'TESTMAKER', 'model': 'ZZ9', 'data': waiting['data']})
+    assert store.match('TESTMAKER ZZ9')['standard']['data']['crankpin_std'] == '96.95'
+    assert store.requests() == [] and store.propose('TESTMAKER ZZ9', forms) is None
+    with pytest.raises(ValueError):
+        store.decide(waiting['id'], '관리자')

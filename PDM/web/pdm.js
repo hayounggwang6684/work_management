@@ -36,7 +36,7 @@ const PDM = (() => {
                         h('span', { class: 'text-slate-500' }, '작성자: ' + (info.user || '-')),
                         h('button', { class: 'px-3 py-1 rounded bg-slate-100 hover:bg-slate-200', onclick: manage(LayoutEditor) }, '⚙ 출력 양식 설정'),
                         h('button', { class: 'px-3 py-1 rounded bg-slate-100 hover:bg-slate-200', onclick: manage(FormManager) }, '📋 양식 관리'),
-                        h('button', { class: 'px-3 py-1 rounded bg-slate-100 hover:bg-slate-200', onclick: manage(StandardsManager) }, '📐 계측 표준값'))),
+                        h('button', { class: 'px-3 py-1 rounded bg-slate-100 hover:bg-slate-200', onclick: manage(StandardsManager) }, '📐 계측 표준값' + (info.pendingStandards ? ` (승인 대기 ${info.pendingStandards})` : '')))),
                 projects.el));
     }
 
@@ -207,7 +207,7 @@ const PDM = (() => {
                 h('div', { class: 'flex flex-wrap gap-4' },
                     card('⚙ 출력 양식 설정', '로고, 회사 정보, 직인, 사진 채움 방식', open(LayoutEditor)),
                     card('📋 양식 관리', '계측 양식 추가/수정/복제, 미리보기', open(FormManager)),
-                    card('📐 계측 표준값', '엔진별 표준값 목록 · 엑셀 가져오기', open(StandardsManager)))));
+                    card('📐 계측 표준값' + (info.pendingStandards ? ` (승인 대기 ${info.pendingStandards})` : ''), '엔진별 표준값 목록 · 엑셀 가져오기', open(StandardsManager)))));
         };
         hub();
     }

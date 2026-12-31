@@ -181,7 +181,7 @@ const MmPrint = (() => {
             data[ri].forEach((v, ci) => cells.push({ r: ri + 1, c: lc + ci, content: v }));
         });
         const x = geo.x0;
-        const unit = table.unit ? MmLogic.formatUnit(inst.unitBase[table.id], table.unit.op) : '';
+        const unit = table.unit ? MmLogic.formatUnit(inst.unitBase[table.id], inst.unitOp?.[table.id] || table.unit.op) : '';
         return [
             abs(`left:${geo.titleX ?? 16.7}mm;top:${t.top - 4.3}mm;font-size:9.9pt;font-family:${GOTHIC};white-space:nowrap`, '■ ' + table.title),
             ...(unit ? [abs(`right:${210 - geo.dataX1}mm;top:${t.top - 6}mm;font-size:9.8pt;font-family:${GOTHIC};white-space:pre`, unit)] : []),

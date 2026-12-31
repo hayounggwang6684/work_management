@@ -14,7 +14,7 @@ from PDM.backend import adapters
 from PDM.backend.naming import default_title
 from PDM.backend import customs_api, export_api, import_api, measurement, photo_album, photo_api, settings_api, standards, standards_api  # noqa: F401  (customs/photo/settings/standards/export_api: @eel.expose 등록)
 from PDM.backend.pdm_db import ConflictError
-from PDM.backend.runtime import fail as _fail, get_db
+from PDM.backend.runtime import fail as _fail, get_db, get_standards
 from PDM.backend.service_report import build_header, normalize_header as normalize_service_report_header
 
 logger = logging.getLogger(__name__)
@@ -29,6 +29,10 @@ def pdm_ping() -> Dict[str, Any]:
     info = {'success': True, 'user': user.get('full_name', ''), 'canManage': can_manage}
     if can_manage:
         info['dbPath'] = str(adapters.get_pdm_db_path())      # 서버 경로는 관리자에게만 알린다
+        try:
+            info['pendingStandards'] = len(get_standards().requests())      # 승인 대기 표시용
+        except Exception:
+            logger.exception('pending standards')
     return info
 
 

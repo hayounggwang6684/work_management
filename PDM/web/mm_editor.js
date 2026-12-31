@@ -76,6 +76,8 @@ const MmEditor = (() => {
             field('계측기기 No.', inst.gaugeNo, v => { inst.gaugeNo = v; }, { cls: 'w-48' }));
     }
 
+    const opOf = (inst, table) => inst.unitOp?.[table?.id] || table?.unit?.op;
+
     function journalBody(form, inst) {
         const parts = [];
         if (form.spec.length) parts.push(h('div', { class: 'grid grid-cols-[auto_1fr_1fr] items-center gap-x-3 gap-y-1 w-96 text-sm' },
@@ -102,7 +104,8 @@ const MmEditor = (() => {
                     ? '(안지름 기준 + C/100) − (외경 기준 − C/100) 를 TB/PS 방향별로 구해 큰 값을 채웁니다. 외경·안지름 기준값이 모두 있어야 계산됩니다.'
                     : '이 양식에는 외경/안지름 표가 없어 자동 계산할 수 없습니다.',
                 onclick: () => {
-                    const calc = MmLogic.calcClearance(inst.tables, inst.unitBase, ids, table.rows.length === 4);   // 4행(F/A × TB/PS)이면 행마다 계산
+                    const ops = Object.fromEntries(['outer', 'inner'].map(role => [role, opOf(inst, form.tables.find(t => t.id === ids[role]))]));
+                    const calc = MmLogic.calcClearance(inst.tables, inst.unitBase, ids, table.rows.length === 4, ops);   // 4행(F/A × TB/PS)이면 행마다 계산
                     inst.tables[table.id] = calc.map(row => Array.from({ length: table.cols }, (_, c) => row[c] ?? ''));
                     grid.sync();
                 },
@@ -111,7 +114,13 @@ const MmEditor = (() => {
                 h('div', { class: 'flex items-center gap-3 mb-1' }, h('span', { class: 'font-bold text-sm' }, '■ ' + table.title),
                     ...(table.unit ? [h('span', { class: 'text-xs text-slate-500 flex items-center gap-1' }, 'Unit : (',
                         (() => { const i = h('input', { class: INPUT + ' !w-20', value: inst.unitBase[table.id], placeholder: '기준값' }); i.addEventListener('input', () => { inst.unitBase[table.id] = i.value.trim(); }); return i; })(),
-                        `) ${table.unit.op} C/100 mm`)] : []), ...clearanceBtn),
+                        ') ', (() => {
+                            const s = h('select', { class: 'border border-slate-300 rounded text-sm bg-white', title: '부호 선택 (인쇄·엑셀에 같이 적용)' },
+                                ...['+', '-', '±'].map(op => h('option', { value: op }, op)));
+                            s.value = opOf(inst, table);
+                            s.addEventListener('change', () => { inst.unitOp = { ...inst.unitOp, [table.id]: s.value }; });
+                            return s;
+                        })(), ' C/100 mm')] : []), ...clearanceBtn),
                 grid.el));
         }
         parts.push(h('label', { class: 'block text-sm font-bold' }, '■ Remarks',
@@ -177,12 +186,26 @@ const MmEditor = (() => {
     // ── 화면 ────────────────────────────────────────────────────────────────
     const INDEX_BOX = { x: 44, y: MmLogic.INDEX_TOP - 2, w: 126, h: 76 };      // 표지에서 INDEX 줄이 들어가는 영역(mm) — 로고(241mm) 위까지
 
+    // 저장한 계측지에 표준값 DB 에 없는 기준값이 있으면 등록 요청을 제안한다 (관리자가 승인해야 DB 에 들어간다)
+    const declinedRequests = new Set();       // "요청 안 함" 한 내용은 이번 실행 동안 다시 묻지 않는다
+    async function offerStandardRequest(docId) {
+        const r = await eel.pdm_standard_proposal(docId)();
+        if (!r.success || !r.proposal) return;
+        const p = r.proposal, key = JSON.stringify([p.maker, p.model, p.data]);
+        if (declinedRequests.has(key)) return;
+        const yes = await showChoice('표준값 등록 요청', `${p.maker} ${p.model} 의 표준값에 없는 항목입니다.\n\n${p.lines.join('\n')}\n\n관리자에게 등록을 요청할까요?`,
+            [{ label: '요청', value: true, primary: true }, { label: '요청 안 함', value: false }]);
+        if (yes !== true) { declinedRequests.add(key); return; }
+        const sent = await eel.pdm_request_standard(docId)();
+        alert(sent.success ? '등록을 요청했습니다. 관리자가 승인하면 표준값에 저장됩니다.' : sent.message);
+    }
+
     async function render(container, docId, onBack) {
         const [res, tpl] = await Promise.all([eel.pdm_get_document(docId)(), eel.pdm_measurement_templates()()]);
         if (!res.success || !tpl.success) { container.replaceChildren(h('p', { class: 'text-red-600' }, res.message || tpl.message)); return; }
         const templates = tpl.forms, byId = Object.fromEntries(templates.map(t => [t.id, t]));
         const header = structuredClone(res.document.header);        // 편집 작업 복사본 (저장 전까지 서버와 분리)
-        const bar = EditorBar.create({ doc: res.document, onBack, getHeader: () => header, maxWidthClass: 'max-w-5xl', onReload: () => render(container, docId, onBack) });
+        const bar = EditorBar.create({ doc: res.document, onBack, getHeader: () => header, maxWidthClass: 'max-w-5xl', onReload: () => render(container, docId, onBack), onSaved: () => offerStandardRequest(docId) });
         const formsEl = h('div', { class: 'space-y-4' });
         const indexEl = MmPrint.abs(MmPrint.mmStyle(INDEX_BOX.x, INDEX_BOX.y, INDEX_BOX.w, INDEX_BOX.h));
 
@@ -243,13 +266,13 @@ const MmEditor = (() => {
 
         // i 번째 항목에 같은 양식의 호기 탭을 하나 더 붙인다 (라벨은 마지막 호기 번호 + 1 로 추천)
         async function addTab(i) {
-            const { end } = MmLogic.itemsOf(header.forms)[i];
+            const { start, end } = MmLogic.itemsOf(header.forms)[i];
             const last = header.forms[end - 1];
             const r = await eel.pdm_new_measurement_form(last.formId, MmLogic.nextLabel(last.label), engineOf())();
             if (!r.success) { alert(r.message); return; }
-            header.forms = MmLogic.addTab(header.forms, i, r.form);
+            header.forms = MmLogic.addTab(header.forms, i, MmLogic.copyStandards(header.forms[start], r.form));
             const inst = header.forms[end];
-            if (engineOf()) standardNotes.set(inst, standardMessage(r.matched, r.notes, engineOf()));
+            standardNotes.set(inst, '1번 탭의 기준값을 가져왔습니다.');
             showOnly(inst);
             renderAll();
             goTo(i);

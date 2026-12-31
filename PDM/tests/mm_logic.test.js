@@ -197,3 +197,13 @@ test('calcClearance perRow: 기준값이 없으면 4행 모두 빈칸', () => {
     out[0][0] = '2'; inner[0][0] = '5';
     assert.deepEqual(L.calcClearance({ outDia: out, innerDia: inner }, { outDia: '', innerDia: '90' }, undefined, true), blank(4, 3));
 });
+
+test('새 호기 탭: 1번 탭의 기준값만 가져오고 측정값은 비운다', () => {
+    const from = { spec: { p: { standard: '96.95', limit: '' } }, unitBase: { outDia: '96.95', innerDia: '' }, unitOp: { outDia: '±' }, tables: { outDia: [['1']] } };
+    const to = { label: 'NO.2', spec: { p: { standard: '', limit: '0.05' } }, unitBase: { outDia: '', innerDia: '103' }, tables: { outDia: [['']] } };
+    const out = L.copyStandards(from, to);
+    assert.deepEqual(out.spec, { p: { standard: '96.95', limit: '0.05' } });
+    assert.deepEqual(out.unitBase, { outDia: '96.95', innerDia: '103' });
+    assert.deepEqual(out.unitOp, { outDia: '±' });
+    assert.deepEqual(out.tables, { outDia: [['']] });
+});

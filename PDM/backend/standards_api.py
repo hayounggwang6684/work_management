@@ -1,6 +1,6 @@
 """PDM 계측 표준값 Eel API — 엔진별 표준값 목록/수정/가져오기, 계측지에 표준값 적용. 모두 dict 반환.
 
-읽기/적용은 guest 등급(계측지 작성자 모두), 목록 수정·가져오기·삭제는 admin 등급 (모든 사용자의 계측지에 영향).
+읽기/적용은 guest 등급(계측지 작성자 모두), 등록 요청은 write 등급, 목록 수정·가져오기·삭제·승인은 admin 등급 (모든 사용자의 계측지에 영향).
 """
 import logging
 from typing import Any, Dict, Optional
@@ -9,7 +9,7 @@ import eel
 
 from PDM.backend.guard import guarded
 from PDM.backend import adapters, measurement, standards
-from PDM.backend.runtime import fail, get_standards
+from PDM.backend.runtime import fail, get_db, get_standards
 
 logger = logging.getLogger(__name__)
 MAX_IMPORT_CHARS = 400_000
@@ -97,3 +97,71 @@ def pdm_import_standards(text: str) -> Dict[str, Any]:
     except Exception:
         logger.exception('pdm_import_standards')
         return fail('표준값 가져오기 중 오류가 발생했습니다.')
+
+
+# ── 등록 요청 / 승인 ──────────────────────────────────────────────────────────
+
+def _proposal_of(doc_id: int):
+    """저장된 계측지에서 (요청 내용, 엔진, 문서 제목). 값은 화면이 아니라 DB 에 저장된 문서에서 읽는다."""
+    viewer = adapters.get_current_user().get('full_name', '')
+    doc = get_db().get_document(int(doc_id), viewer)
+    if not doc or doc['docType'] != 'measurement':
+        return None, '', ''
+    header = doc['header']
+    engine = (header.get('makerType') or header.get('coverEngine') or '').strip()
+    return get_standards().propose(engine, header.get('forms') or []), engine, doc['title']
+
+
+@eel.expose
+@guarded('write')
+def pdm_standard_proposal(doc_id: int) -> Dict[str, Any]:
+    """이 문서의 기준값 중 표준값 DB 에 없는 것 (없으면 proposal: None)."""
+    try:
+        proposal = _proposal_of(doc_id)[0]
+        if proposal:
+            labels = {k: f'{g} {l}' for k, l, g in standards.FIELDS}
+            proposal = {**proposal, 'lines': [f'{labels[k]}: {v}' for k, v in proposal['data'].items()]}
+        return {'success': True, 'proposal': proposal}
+    except Exception:
+        logger.exception('pdm_standard_proposal')
+        return fail('표준값 확인 중 오류가 발생했습니다.')
+
+
+@eel.expose
+@guarded('write')
+def pdm_request_standard(doc_id: int) -> Dict[str, Any]:
+    try:
+        proposal, engine, title = _proposal_of(doc_id)
+        if not proposal:
+            return fail('요청할 새 표준값이 없습니다.')
+        get_standards().request(proposal, engine, title, _user_name())
+        return {'success': True}
+    except ValueError as e:
+        return fail(str(e))
+    except Exception:
+        logger.exception('pdm_request_standard')
+        return fail('표준값 등록 요청 중 오류가 발생했습니다.')
+
+
+@eel.expose
+@guarded('admin')
+def pdm_list_standard_requests() -> Dict[str, Any]:
+    try:
+        return {'success': True, 'requests': get_standards().requests()}
+    except Exception:
+        logger.exception('pdm_list_standard_requests')
+        return fail('요청 목록 조회 중 오류가 발생했습니다.')
+
+
+@eel.expose
+@guarded('admin')
+def pdm_decide_standard_request(request_id: int, row: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """row 가 있으면 그 값으로 승인, 없으면 반려."""
+    try:
+        get_standards().decide(int(request_id), _user_name(), row)
+        return {'success': True}
+    except ValueError as e:
+        return fail(str(e))
+    except Exception:
+        logger.exception('pdm_decide_standard_request')
+        return fail('요청 처리 중 오류가 발생했습니다.')
